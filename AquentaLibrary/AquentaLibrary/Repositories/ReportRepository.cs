@@ -1,368 +1,496 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using Dapper;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 
 namespace AquentaLibrary.Repositories
 {
-    /// <summary>
-    /// ReportRepository - Handles all aggregate functions and advanced report stored procedures
-    /// Purpose: Dashboard reports, statistics, and business intelligence queries
-    /// </summary>
     public class ReportRepository
     {
         private string ConnectionString => SqlConnectionResolver.GetWorkingConnectionString();
 
-        private IDbConnection CreateConnection()
+        private NpgsqlConnection CreateConnection()
         {
-            return new SqlConnection(ConnectionString);
+            return new NpgsqlConnection(ConnectionString);
         }
 
         public ReportRepository()
         {
         }
 
-        // ==================== AGGREGATE FUNCTIONS (DASHBOARD) ====================
-
-        /// <summary>
-        /// Get total active concessioners using SP_ShowTotalActiveConcessioners
-        /// </summary>
         public int GetTotalActiveConcessioners(string status = "Active")
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@Status", status, DbType.String);
+            const string sql = @"
+                SELECT COUNT(c.concessionerid)::int
+                FROM tbl_concessioner c
+                INNER JOIN tbl_user u ON c.userid = u.userid
+                WHERE c.status = @Status
+                  AND c.isdeleted = FALSE
+                  AND u.isdeleted = FALSE
+                  AND c.accountnumber NOT ILIKE '%MOTHER%'
+                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER';";
 
-            return dbConnection.QuerySingle<int>(
-                "SP_TotalNumberOfRegisteredConcessioners",
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, new { Status = status });
         }
 
-        /// <summary>
-        /// Get monthly water consumption using SP_GetMonthlyWaterConsumption
-        /// </summary>
         public int GetMonthlyWaterConsumption(DateTime startDate, DateTime endDate)
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@StartDate", startDate, DbType.DateTime);
-            parameters.Add("@EndDate", endDate, DbType.DateTime);
+            const string sql = @"
+                SELECT COALESCE(SUM(b.currentreading - b.prevreading), 0)::int
+                FROM tbl_billing b
+                INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
+                INNER JOIN tbl_user u ON u.userid = c.userid
+                WHERE b.createdat >= @StartDate
+                  AND b.createdat < @EndDate
+                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+                  AND c.accountnumber NOT ILIKE '%MOTHER%'
+                  AND c.isdeleted = FALSE
+                  AND u.isdeleted = FALSE;";
 
-            return dbConnection.QuerySingle<int>(
-                "SP_GetTotalConsumptionCurrentMonth",
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, new { StartDate = startDate, EndDate = endDate });
         }
 
-        /// <summary>
-        /// Get unpaid bills amount using SP_ShowSumAmountofPendingConcessioner
-        /// </summary>
         public decimal GetPendingCollections()
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@BillStatus", "Unpaid", DbType.String);
+            const string sql = @"
+                SELECT COALESCE(SUM(b.billamount), 0.00)
+                FROM tbl_billing b
+                INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
+                INNER JOIN tbl_user u ON u.userid = c.userid
+                WHERE b.billstatus <> 'Paid'
+                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+                  AND c.accountnumber NOT ILIKE '%MOTHER%'
+                  AND c.isdeleted = FALSE
+                  AND u.isdeleted = FALSE;";
 
-            var result = dbConnection.QuerySingleOrDefault<decimal?>(
-                "SP_ShowSumAmountofPendingConcessioner",
-                parameters,
-                commandType: CommandType.StoredProcedure);
-
-            return result ?? 0;
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<decimal?>(sql) ?? 0m;
         }
 
-        /// <summary>
-        /// Get latest month pending collections using SP_GetLatestMonthPendingCollections
-        /// </summary>
         public decimal GetLatestMonthPendingCollections()
         {
-            using var dbConnection = CreateConnection();
-            var result = dbConnection.QuerySingleOrDefault<decimal?>(
-                "SP_GetLatestMonthPendingCollections",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(p.totalamountpaid, 0.00)), 0.00)
+                FROM tbl_billing b
+                INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
+                INNER JOIN tbl_user u ON u.userid = c.userid
+                LEFT JOIN (
+                    SELECT billingid, SUM(amountpaid) AS totalamountpaid
+                    FROM tbl_payment
+                    GROUP BY billingid
+                ) p ON b.billingid = p.billingid
+                WHERE b.periodid = (
+                    SELECT b2.periodid
+                    FROM tbl_billing b2
+                    INNER JOIN tbl_period pe ON b2.periodid = pe.periodid
+                    INNER JOIN tbl_concessioner c2 ON b2.concessionerid = c2.concessionerid
+                    WHERE c2.isdeleted = FALSE
+                    ORDER BY pe.periodend DESC, b2.createdat DESC
+                    LIMIT 1
+                )
+                AND UPPER(BTRIM(COALESCE(u.firstname, ''))) NOT LIKE '%MOTHER METER%'
+                AND UPPER(BTRIM(COALESCE(c.accountnumber, ''))) NOT LIKE 'ACC-MOTHER%'
+                AND c.isdeleted = FALSE
+                AND u.isdeleted = FALSE;";
 
-            return result ?? 0;
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<decimal?>(sql) ?? 0m;
         }
 
-        /// <summary>
-        /// Get total monthly account receivable using SP_GetTotalMonthlyAccountReceivable
-        /// </summary>
         public decimal GetTotalMonthlyAccountReceivable()
         {
-            using var dbConnection = CreateConnection();
-            var result = dbConnection.QuerySingleOrDefault<decimal?>(
-                "SP_GetTotalMonthlyAccountReceivable",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00)
+                FROM tbl_billing b
+                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
+                WHERE b.periodid = (
+                    SELECT b2.periodid
+                    FROM tbl_billing b2
+                    INNER JOIN tbl_period p2 ON b2.periodid = p2.periodid
+                    ORDER BY p2.periodend DESC
+                    LIMIT 1
+                )
+                AND c.isdeleted = FALSE;";
 
-            return result ?? 0;
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<decimal?>(sql) ?? 0m;
         }
 
-        /// <summary>
-        /// Get total monthly collection using SP_GetTotalMonthlyCollection
-        /// </summary>
         public decimal GetTotalMonthlyCollection()
         {
-            using var dbConnection = CreateConnection();
-            var result = dbConnection.QuerySingleOrDefault<decimal?>(
-                "SP_GetTotalMonthlyCollection",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT COALESCE(SUM(p.amountpaid), 0.00)
+                FROM tbl_payment p
+                INNER JOIN tbl_billing b ON p.billingid = b.billingid
+                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
+                WHERE b.periodid = (
+                    SELECT b2.periodid
+                    FROM tbl_billing b2
+                    INNER JOIN tbl_period p2 ON b2.periodid = p2.periodid
+                    ORDER BY p2.periodend DESC
+                    LIMIT 1
+                )
+                AND c.isdeleted = FALSE;";
 
-            return result ?? 0;
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<decimal?>(sql) ?? 0m;
         }
 
-        /// <summary>
-        /// Get total annual account receivable using SP_GetTotalAnnualAccountReceivable
-        /// </summary>
         public decimal GetTotalAnnualAccountReceivable()
         {
-            using var dbConnection = CreateConnection();
-            var result = dbConnection.QuerySingleOrDefault<decimal?>(
-                "SP_GetTotalAnnualAccountReceivable",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00)
+                FROM tbl_billing b
+                INNER JOIN tbl_period p ON b.periodid = p.periodid
+                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
+                WHERE EXTRACT(YEAR FROM p.periodend) = (
+                    SELECT EXTRACT(YEAR FROM p2.periodend)
+                    FROM tbl_billing b2
+                    INNER JOIN tbl_period p2 ON b2.periodid = p2.periodid
+                    ORDER BY p2.periodend DESC
+                    LIMIT 1
+                )
+                AND c.isdeleted = FALSE;";
 
-            return result ?? 0;
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<decimal?>(sql) ?? 0m;
         }
 
-        /// <summary>
-        /// Get total concessioners count using SP_GetTotalConcessioners
-        /// </summary>
         public int GetTotalConcessioners()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.QuerySingle<int>(
-                "SP_GetTotalConcessioners",
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT COUNT(concessionerid)::int FROM tbl_concessioner WHERE isdeleted = FALSE;";
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql);
         }
 
-        /// <summary>
-        /// Get total billing by period using SP_GetTotalBillingByPeriod
-        /// </summary>
         public dynamic GetTotalBillingByPeriod(int periodId)
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@PeriodID", periodId, DbType.Int32);
-
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetTotalBillingByPeriod",
-                parameters,
-                commandType: CommandType.StoredProcedure);
-        }
-
-        /// <summary>
-        /// Get total payment collections in date range using SP_GetTotalPaymentCollections
-        /// </summary>
-        public dynamic GetTotalPaymentCollections(DateTime startDate, DateTime endDate)
-        {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@StartDate", startDate, DbType.DateTime);
-            parameters.Add("@EndDate", endDate, DbType.DateTime);
-
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetTotalPaymentCollections",
-                parameters,
-                commandType: CommandType.StoredProcedure);
-        }
-
-        /// <summary>
-        /// Get unpaid bills summary using SP_GetUnpaidBillsSummary
-        /// </summary>
-        public dynamic GetUnpaidBillsSummary()
-        {
-            using var dbConnection = CreateConnection();
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetArrearSummaryReport",
-                commandType: CommandType.StoredProcedure);
-        }
-
-        /// <summary>
-        /// Get overdue bills summary using SP_GetOverdueBillsSummary
-        /// </summary>
-        public dynamic GetOverdueBillsSummary()
-        {
-            using var dbConnection = CreateConnection();
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetArrearSummaryReport",
-                commandType: CommandType.StoredProcedure);
-        }
-
-        /// <summary>
-        /// Get billing progress grouped by district for a specific period.
-        /// Source of district labels is tbl_District.
-        /// Only counts active concessioners.
-        /// </summary>
-        public IEnumerable<dynamic> GetBillingProgressByZone(int periodId)
-        {
-            using var dbConnection = CreateConnection();
             const string sql = @"
                 SELECT
-                    d.DistrictID AS DistrictId,
-                    d.DistrictName AS DistrictName,
-                    COUNT(c.ConcessionerID) AS TotalReadings,
-                    SUM(CASE WHEN b.BillingID IS NOT NULL AND b.CurrentReading > 0 THEN 1 ELSE 0 END) AS CompletedReadings
-                FROM tbl_District d
-                LEFT JOIN tbl_Concessioner c
-                    ON c.DistrictID = d.DistrictID AND c.Status = 'Active' AND c.IsDeleted = 0
-                LEFT JOIN tbl_Billing b
-                    ON b.ConcessionerID = c.ConcessionerID
-                    AND b.PeriodID = @PeriodID
-                GROUP BY d.DistrictID, d.DistrictName
-                ORDER BY d.DistrictID";
+                    COALESCE(SUM(billamount), 0.00) AS ""TotalBillingAmount"",
+                    COUNT(billingid)::int AS ""TotalBills"",
+                    COALESCE(SUM(penalty), 0.00) AS ""TotalPenalty""
+                FROM tbl_billing
+                WHERE periodid = @PeriodId;";
 
-            var parameters = new DynamicParameters();
-            parameters.Add("@PeriodID", periodId, DbType.Int32);
-
-            return dbConnection.Query<dynamic>(sql, parameters);
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<dynamic>(sql, new { PeriodId = periodId });
         }
 
-        /// <summary>
-        /// Get arrear summary using SP_GetArrearSummaryReport.
-        /// Purpose: Shows unpaid and overdue balances with penalties, including current month.
-        /// </summary>
+        public dynamic GetTotalPaymentCollections(DateTime startDate, DateTime endDate)
+        {
+            const string sql = @"
+                SELECT
+                    COALESCE(SUM(amountpaid), 0.00) AS ""TotalPaymentCollected"",
+                    COUNT(paymentid)::int AS ""TotalPayments""
+                FROM tbl_payment
+                WHERE datepaid >= @StartDate
+                  AND datepaid < @EndDate;";
+
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<dynamic>(sql, new { StartDate = startDate, EndDate = endDate });
+        }
+
+        public dynamic GetUnpaidBillsSummary()
+        {
+            const string sql = @"
+                SELECT
+                    COUNT(b.billingid)::int AS ""UnpaidBillsCount"",
+                    COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) AS ""TotalUnpaidAmount""
+                FROM tbl_billing b
+                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
+                WHERE b.billstatus IN ('Unpaid', 'Overdue', 'Partial')
+                  AND c.isdeleted = FALSE;";
+
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<dynamic>(sql);
+        }
+
+        public dynamic GetOverdueBillsSummary()
+        {
+            const string sql = @"
+                SELECT
+                    COUNT(b.billingid)::int AS ""OverdueBillsCount"",
+                    COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) AS ""TotalOverdueAmount""
+                FROM tbl_billing b
+                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
+                WHERE b.billstatus = 'Overdue'
+                  AND c.isdeleted = FALSE;";
+
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<dynamic>(sql);
+        }
+
+        public IEnumerable<dynamic> GetBillingProgressByZone(int periodId)
+        {
+            const string sql = @"
+                SELECT
+                    d.districtid AS ""DistrictId"",
+                    d.districtname AS ""DistrictName"",
+                    COUNT(c.concessionerid)::int AS ""TotalReadings"",
+                    SUM(CASE WHEN b.billingid IS NOT NULL AND b.currentreading > 0 THEN 1 ELSE 0 END)::int AS ""CompletedReadings""
+                FROM tbl_district d
+                LEFT JOIN tbl_concessioner c
+                    ON c.districtid = d.districtid
+                    AND c.status = 'Active'
+                    AND c.isdeleted = FALSE
+                    AND c.accountnumber NOT ILIKE '%MOTHER%'
+                LEFT JOIN tbl_billing b
+                    ON b.concessionerid = c.concessionerid
+                    AND b.periodid = @PeriodId
+                GROUP BY d.districtid, d.districtname
+                ORDER BY d.districtid;";
+
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql, new { PeriodId = periodId });
+        }
+
         public IEnumerable<dynamic> GetArrearSummaryReport()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.Query<dynamic>(
-                "SP_GetArrearSummaryReport",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    concessionerid AS ""ConcessionerID"",
+                    accountnumber AS ""AccountNumber"",
+                    firstname AS ""FirstName"",
+                    lastname AS ""LastName"",
+                    districtname AS ""DistrictName"",
+                    totalarrears AS ""TotalArrears"",
+                    totalpenalty AS ""TotalPenalty"",
+                    monthswithbalance AS ""MonthsWithBalance"",
+                    earliestarrearperiod AS ""EarliestArrearPeriod"",
+                    latestarrearperiod AS ""LatestArrearPeriod""
+                FROM vw_arrearoverview
+                ORDER BY totalarrears DESC, lastname, firstname;";
+
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql);
         }
 
-        // ==================== NEW REFACTORED REPORTS (V3) ====================
-
-        /// <summary>
-        /// Get total overdue amount and count using SP_GetTotalOverdueAmount
-        /// </summary>
         public dynamic GetTotalOverdueAmount()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetArrearSummaryReport",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    totaloverdueamount AS ""TotalOverdueAmount"",
+                    overdueconcessionercount AS ""OverdueConcessionerCount""
+                FROM vw_dashboardstats;";
+
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<dynamic>(sql);
         }
 
-        // ==================== ADVANCED REPORT FUNCTIONS (SUBQUERIES) ====================
-
-        /// <summary>
-        /// Get district water consumption summary using SP_GetDistrictConsumptionSummary
-        /// Purpose: Shows water consumption by district for latest period
-        /// </summary>
         public IEnumerable<dynamic> GetDistrictConsumptionSummary()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.Query<dynamic>(
-                "SP_GetDistrictConsumptionSummary",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    d.districtid AS ""DistrictID"",
+                    d.districtname AS ""DistrictName"",
+                    COUNT(DISTINCT d.concessionerid)::int AS ""TotalCustomers"",
+                    SUM(d.consumption)::int AS ""TotalConsumption"",
+                    ROUND(AVG(d.consumption::numeric), 2) AS ""AvgConsumption""
+                FROM vw_advancedreport_billingconsumptiondetail d
+                CROSS JOIN vw_advancedreport_latestbillingmonth lm
+                WHERE d.createdat >= lm.monthstart
+                  AND d.createdat < lm.monthend
+                  AND d.accountnumber NOT ILIKE '%MOTHER%'
+                  AND UPPER(BTRIM(COALESCE(d.firstname, ''))) <> 'MOTHER METER'
+                GROUP BY d.districtid, d.districtname
+                HAVING SUM(d.consumption) > 0
+                ORDER BY SUM(d.consumption) DESC;";
+
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql);
         }
 
-        /// <summary>
-        /// Get comprehensive billing report with payment details using SP_GetBillingWithPaymentSummary
-        /// Purpose: Shows all customer bills with payment status and billing history
-        /// </summary>
         public IEnumerable<dynamic> GetBillingWithPaymentSummary()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.Query<dynamic>(
-                "SP_GetBillingWithPaymentSummary",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    r.accountnumber AS ""AccountNumber"",
+                    r.address AS ""Address"",
+                    r.categoryname AS ""CategoryName"",
+                    r.firstname AS ""FirstName"",
+                    r.lastname AS ""LastName"",
+                    r.billingid AS ""BillingID"",
+                    r.billamount AS ""BillAmount"",
+                    r.penalty AS ""Penalty"",
+                    r.billstatus AS ""BillStatus"",
+                    r.createdat AS ""CreatedAt"",
+                    r.totalpaid AS ""TotalPaid"",
+                    r.consumption AS ""Consumption"",
+                    r.paymentcount AS ""PaymentCount"",
+                    r.totalbillsbyconcessioner AS ""TotalBills"",
+                    r.membershipname AS ""MembershipName"",
+                    r.periodstart AS ""PeriodStart"",
+                    r.periodend AS ""PeriodEnd"",
+                    r.meternumber AS ""MeterNumber""
+                FROM vw_advancedreport_billingreportbase r
+                ORDER BY r.billingid DESC;";
+
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql);
         }
 
-        /// <summary>
-        /// Get active customers with debt and water usage using SP_GetActiveCustomerDebtAndUsageSummary
-        /// Purpose: Financial and usage summary for all Active customers
-        /// </summary>
         public IEnumerable<dynamic> GetActiveCustomerDebtAndUsageSummary()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.Query<dynamic>(
-                "SP_GetActiveCustomerDebtAndUsageSummary",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    accountnumber AS ""AccountNumber"",
+                    fullname AS ""FullName"",
+                    firstname AS ""FirstName"",
+                    lastname AS ""LastName"",
+                    districtname AS ""District"",
+                    membershipname AS ""Membership"",
+                    unpaidbillcount AS ""UnpaidBillCount"",
+                    totaldebt AS ""TotalOwed"",
+                    totalwaterused AS ""TotalWaterUsed"",
+                    bucketcurrent AS ""BucketCurrent"",
+                    bucket1_30 AS ""Bucket1_30"",
+                    bucket31_60 AS ""Bucket31_60"",
+                    bucket61_90 AS ""Bucket61_90"",
+                    bucketover90 AS ""BucketOver90""
+                FROM vw_highriskcollection
+                ORDER BY totalwaterused DESC, totaldebt DESC;";
+
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql);
         }
 
-        /// <summary>
-        /// Get delinquent customers report using SP_GetDelinquentCustomersReport
-        /// Purpose: Shows customers with delinquent status and outstanding debts
-        /// </summary>
         public IEnumerable<dynamic> GetDelinquentCustomersReport()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.Query<dynamic>(
-                "SP_GetDelinquentCustomersReport",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    BTRIM(CONCAT(COALESCE(d.firstname, ''), ' ', COALESCE(d.lastname, ''))) AS ""FullName"",
+                    d.accountnumber AS ""AccountNumber"",
+                    d.address AS ""Address"",
+                    d.contactnumber AS ""ContactNumber"",
+                    d.concessionerstatus AS ""Status"",
+                    d.districtname AS ""DistrictName"",
+                    COUNT(DISTINCT d.billingid)::int AS ""UnpaidBillCount"",
+                    COALESCE(SUM(d.outstandingamount), 0.00) AS ""TotalDebt"",
+                    MIN(d.createdat) AS ""EarliestBillDate"",
+                    MAX(d.createdat) AS ""LatestBillDate"",
+                    MAX(d.currentreading)::int AS ""LastReading""
+                FROM vw_advancedreport_delinquentcustomerdetail d
+                GROUP BY
+                    d.firstname,
+                    d.lastname,
+                    d.accountnumber,
+                    d.address,
+                    d.contactnumber,
+                    d.concessionerstatus,
+                    d.districtname
+                ORDER BY COALESCE(SUM(d.outstandingamount), 0.00) DESC;";
+
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql);
         }
 
-        /// <summary>
-        /// Get collection performance summary using SP_GetCollectionPerformanceSummary
-        /// Purpose: Shows payment collection performance by each admin/collector
-        /// </summary>
         public IEnumerable<dynamic> GetCollectionPerformanceSummary(DateTime startDate, DateTime endDate)
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@StartDate", startDate, DbType.DateTime);
-            parameters.Add("@EndDate", endDate, DbType.DateTime);
+            const string sql = @"
+                SELECT
+                    p.userid AS ""UserID"",
+                    p.collectorname AS ""CollectorName"",
+                    COUNT(DISTINCT p.paymentid)::int AS ""PaymentCount"",
+                    COALESCE(SUM(p.amountpaid), 0.00) AS ""TotalAmountCollected"",
+                    COUNT(DISTINCT CASE WHEN p.billstatus = 'Paid' THEN p.billingid END)::int AS ""BillsProcessed""
+                FROM vw_advancedreport_paymentcollectiondetail p
+                WHERE p.datepaid >= @StartDate
+                  AND p.datepaid < @EndDate
+                GROUP BY p.userid, p.collectorname
+                ORDER BY COALESCE(SUM(p.amountpaid), 0.00) DESC;";
 
-            return dbConnection.Query<dynamic>(
-                "SP_GetCollectionPerformanceSummary",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql, new { StartDate = startDate, EndDate = endDate });
         }
 
-        /// <summary>
-        /// Get monthly revenue report using SP_GetMonthlyRevenueReport
-        /// Purpose: Shows monthly billing and payment trends
-        /// </summary>
         public IEnumerable<dynamic> GetMonthlyRevenueReport(int year)
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@Year", year, DbType.Int32);
+            const string sql = @"
+                SELECT
+                    MAKE_DATE(@Year, EXTRACT(MONTH FROM r.createdat)::int, 1) AS ""Month"",
+                    COUNT(DISTINCT r.billingid)::int AS ""TotalBillings"",
+                    COALESCE(SUM(r.billamount), 0.00) AS ""TotalBillAmount"",
+                    COALESCE(SUM(r.penalty), 0.00) AS ""TotalPenalty"",
+                    COALESCE(SUM(r.totalpaid), 0.00) AS ""TotalPaymentCollected"",
+                    COALESCE(SUM(r.billamount), 0.00) - COALESCE(SUM(r.totalpaid), 0.00) AS ""OutstandingAmount""
+                FROM vw_advancedreport_billingreportbase r
+                WHERE EXTRACT(YEAR FROM r.createdat) = @Year
+                GROUP BY EXTRACT(MONTH FROM r.createdat)
+                ORDER BY EXTRACT(MONTH FROM r.createdat);";
 
-            return dbConnection.Query<dynamic>(
-                "SP_GetMonthlyRevenueReport",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql, new { Year = year });
         }
 
         public IEnumerable<dynamic> GetMonthlyConsumptionReport(int year)
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@Year", year, DbType.Int32);
+            const string sql = @"
+                SELECT
+                    EXTRACT(MONTH FROM d.createdat)::int AS ""MonthIndex"",
+                    COALESCE(SUM(d.consumption), 0)::int AS ""TotalConsumption""
+                FROM vw_advancedreport_billingconsumptiondetail d
+                WHERE EXTRACT(YEAR FROM d.createdat) = @Year
+                GROUP BY EXTRACT(MONTH FROM d.createdat)
+                ORDER BY EXTRACT(MONTH FROM d.createdat);";
 
-            return dbConnection.Query<dynamic>(
-                "SP_GetMonthlyConsumptionReport",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql, new { Year = year });
         }
 
-        /// <summary>
-        /// Get monthly mother meter vs concessioner consumption and water loss for a year.
-        /// WaterLoss = MotherMeterConsumption - ConcessionerConsumption
-        /// </summary>
         public IEnumerable<dynamic> GetMonthlyWaterLossReport(int year)
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@Year", year, DbType.Int32);
-            parameters.Add("@MotherFirstName", "MOTHER METER", DbType.String);
-            parameters.Add("@MotherAccountNumber", "ACC-MOTHER-0001", DbType.String);
-            parameters.Add("@MotherMeterNumber", "MTR-MOTHER-0001", DbType.String);
+            const string sql = @"
+                WITH months AS (
+                    SELECT generate_series(1, 12) AS monthindex
+                ),
+                consumption_by_month AS (
+                    SELECT
+                        EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))::int AS monthindex,
+                        COALESCE(SUM(CASE
+                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = UPPER(@MotherFirstName)
+                              OR UPPER(BTRIM(c.accountnumber)) = UPPER(@MotherAccountNumber)
+                              OR UPPER(BTRIM(c.meternumber)) = UPPER(@MotherMeterNumber)
+                            THEN (b.currentreading - b.prevreading)
+                            ELSE 0
+                        END), 0)::int AS mothermeterconsumption,
+                        COALESCE(SUM(CASE
+                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = UPPER(@MotherFirstName)
+                              OR UPPER(BTRIM(c.accountnumber)) = UPPER(@MotherAccountNumber)
+                              OR UPPER(BTRIM(c.meternumber)) = UPPER(@MotherMeterNumber)
+                            THEN 0
+                            ELSE (b.currentreading - b.prevreading)
+                        END), 0)::int AS concessionerconsumption
+                    FROM tbl_billing b
+                    INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
+                    INNER JOIN tbl_user u ON u.userid = c.userid
+                    INNER JOIN tbl_period p ON p.periodid = b.periodid
+                    WHERE EXTRACT(YEAR FROM COALESCE(p.periodend, p.periodstart)) = @Year
+                      AND c.isdeleted = FALSE
+                      AND u.isdeleted = FALSE
+                    GROUP BY EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))
+                )
+                SELECT
+                    m.monthindex AS ""MonthIndex"",
+                    COALESCE(cb.mothermeterconsumption, 0)::int AS ""MotherMeterConsumption"",
+                    COALESCE(cb.concessionerconsumption, 0)::int AS ""ConcessionerConsumption"",
+                    (COALESCE(cb.mothermeterconsumption, 0) - COALESCE(cb.concessionerconsumption, 0))::int AS ""WaterLoss""
+                FROM months m
+                LEFT JOIN consumption_by_month cb ON cb.monthindex = m.monthindex
+                ORDER BY m.monthindex;";
 
-            return dbConnection.Query<dynamic>(
-                "SP_GetMonthlyMotherMeterWaterLossReport",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Query<dynamic>(sql, new
+            {
+                Year = year,
+                MotherFirstName = "MOTHER METER",
+                MotherAccountNumber = "ACC-MOTHER-0001",
+                MotherMeterNumber = "MTR-MOTHER-0001"
+            });
         }
 
-        /// <summary>
-        /// Get latest month water distribution summary for dashboard.
-        /// ConcessionerConsumption = TotalConsumption - MotherMeterConsumption
-        /// UnaccountedWater = MotherMeterConsumption - ConcessionerConsumption
-        /// </summary>
         public dynamic GetLatestMonthWaterDistributionSummary()
         {
             var latestSelector = GetLatestPeriodSelector();
@@ -387,7 +515,7 @@ namespace AquentaLibrary.Repositories
             var latestMonthIndex = Convert.ToInt32(latestSelector.LatestMonthIndex ?? 0);
 
             var monthlyRows = GetMonthlyWaterLossReport(latestYear);
-            dynamic latestRow = null;
+            dynamic? latestRow = null;
             foreach (var row in monthlyRows)
             {
                 if (Convert.ToInt32(row.MonthIndex ?? 0) == latestMonthIndex)
@@ -425,99 +553,77 @@ namespace AquentaLibrary.Repositories
             };
         }
 
-        /// <summary>
-        /// Get the latest billing period selector using PeriodEnd as the month basis.
-        /// </summary>
         public dynamic GetLatestPeriodSelector()
         {
-            using var dbConnection = CreateConnection();
-            return dbConnection.QuerySingleOrDefault<dynamic>(@"
-                SELECT TOP 1
-                    p.PeriodID AS LatestPeriodID,
-                    p.PeriodStart AS LatestPeriodStart,
-                    COALESCE(p.PeriodEnd, p.PeriodStart) AS LatestPeriodEnd,
-                    YEAR(COALESCE(p.PeriodEnd, p.PeriodStart)) AS LatestYear,
-                    MONTH(COALESCE(p.PeriodEnd, p.PeriodStart)) AS LatestMonthIndex
-                FROM tbl_Billing b
-                INNER JOIN tbl_Period p ON b.PeriodID = p.PeriodID
-                INNER JOIN tbl_Concessioner c ON b.ConcessionerID = c.ConcessionerID
-                WHERE c.IsDeleted = 0
-                ORDER BY COALESCE(p.PeriodEnd, p.PeriodStart) DESC, b.CreatedAt DESC;");
+            const string sql = @"
+                SELECT
+                    p.periodid AS ""LatestPeriodID"",
+                    p.periodstart AS ""LatestPeriodStart"",
+                    COALESCE(p.periodend, p.periodstart) AS ""LatestPeriodEnd"",
+                    EXTRACT(YEAR FROM COALESCE(p.periodend, p.periodstart))::int AS ""LatestYear"",
+                    EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))::int AS ""LatestMonthIndex""
+                FROM tbl_billing b
+                INNER JOIN tbl_period p ON b.periodid = p.periodid
+                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
+                WHERE c.isdeleted = FALSE
+                ORDER BY COALESCE(p.periodend, p.periodstart) DESC, b.createdat DESC
+                LIMIT 1;";
+
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<dynamic>(sql);
         }
 
-        /// <summary>
-        /// Get customer account detail report using SP_GetCustomerAccountDetailReport
-        /// Purpose: Detailed account status with contact and billing information
-        /// </summary>
         public dynamic GetCustomerAccountDetailReport(int concessionerId)
         {
-            using var dbConnection = CreateConnection();
-            var parameters = new DynamicParameters();
-            parameters.Add("@ConcessionerID", concessionerId, DbType.Int32);
+            const string sql = @"
+                SELECT
+                    c.concessionerid AS ""ConcessionerID"",
+                    c.accountnumber AS ""AccountNumber"",
+                    c.meternumber AS ""MeterNumber"",
+                    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS ""CustomerName"",
+                    u.username AS ""Username"",
+                    c.address AS ""Address"",
+                    c.contactnumber AS ""ContactNumber"",
+                    c.emailaddress AS ""EmailAddress"",
+                    d.districtname AS ""DistrictName"",
+                    cat.categoryname AS ""CategoryName"",
+                    m.membershipname AS ""MembershipName"",
+                    m.discountrate AS ""DiscountRate"",
+                    c.status AS ""Status"",
+                    COALESCE(a.totalbillsgenerated, 0)::int AS ""TotalBillsGenerated"",
+                    COALESCE(a.paidbills, 0)::int AS ""PaidBills"",
+                    COALESCE(a.unpaidbills, 0)::int AS ""UnpaidBills"",
+                    COALESCE(a.totaloutstanding, 0.00) AS ""TotalOutstanding"",
+                    COALESCE(a.totalwaterconsumed, 0)::int AS ""TotalWaterConsumed""
+                FROM tbl_concessioner c
+                INNER JOIN tbl_user u ON c.userid = u.userid
+                INNER JOIN tbl_district d ON c.districtid = d.districtid
+                INNER JOIN tbl_category cat ON c.categoryid = cat.categoryid
+                INNER JOIN tbl_membership m ON c.membershipid = m.membershipid
+                LEFT JOIN vw_advancedreport_concessionerbillingsummary a ON c.concessionerid = a.concessionerid
+                WHERE c.concessionerid = @ConcessionerId
+                  AND c.isdeleted = FALSE;";
 
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetCustomerAccountDetailReport",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.QuerySingleOrDefault<dynamic>(sql, new { ConcessionerId = concessionerId });
         }
 
-        // ==================== DASHBOARD SUMMARY ====================
-
-        /// <summary>
-        /// Get complete dashboard summary with all key metrics
-        /// </summary>
         public dynamic GetDashboardSummary()
         {
             try
             {
-                var totalActive = GetTotalActiveConcessioners("Active");
-                var totalConcessioners = GetTotalConcessioners();
-                var unpaidSummary = GetUnpaidBillsSummary();
-                var overdueSummary = GetOverdueBillsSummary();
+                const string sql = @"
+                    SELECT
+                        totalactivemembers AS ""TotalActiveMembers"",
+                        totalpendingcollections AS ""TotalPendingCollections"",
+                        currentmonthconsumption AS ""CurrentMonthConsumption"",
+                        totalregistered AS ""TotalRegistered"",
+                        totaloverdueamount AS ""TotalOverdueAmount"",
+                        overdueconcessionercount AS ""OverdueConcessionerCount""
+                    FROM vw_dashboardstats;";
 
-                // Use latest billing month present in billing records (Period-based),
-                // with fallback to CreatedAt month for older/incomplete datasets.
-                using var dbConnection = CreateConnection();
-                var latestPeriodConsumption = dbConnection.QuerySingleOrDefault<int?>(@"
-                    SELECT ISNULL(SUM(CAST((b.CurrentReading - b.PrevReading) AS INT)), 0)
-                    FROM tbl_Billing b
-                    INNER JOIN tbl_Concessioner c ON b.ConcessionerID = c.ConcessionerID
-                    WHERE b.PeriodID = (
-                        SELECT TOP 1 b2.PeriodID
-                        FROM tbl_Billing b2
-                        INNER JOIN tbl_Period p ON b2.PeriodID = p.PeriodID
-                        INNER JOIN tbl_Concessioner c2 ON b2.ConcessionerID = c2.ConcessionerID
-                        WHERE c2.IsDeleted = 0
-                        ORDER BY p.PeriodEnd DESC, b2.CreatedAt DESC
-                    )
-                    AND c.IsDeleted = 0;");
-
-                int waterConsumed;
-                if (latestPeriodConsumption.HasValue)
-                {
-                    waterConsumed = latestPeriodConsumption.Value;
-                }
-                else
-                {
-                    var latestBillingDate = dbConnection.QueryFirstOrDefault<DateTime?>(
-                        "SELECT MAX([CreatedAt]) FROM [tbl_Billing]");
-
-                    if (!latestBillingDate.HasValue)
-                    {
-                        waterConsumed = 0;
-                    }
-                    else
-                    {
-                        var latest = latestBillingDate.Value;
-                        var startDate = new DateTime(latest.Year, latest.Month, 1);
-                        var endDate = startDate.AddMonths(1);
-                        waterConsumed = GetMonthlyWaterConsumption(startDate, endDate);
-                    }
-                }
-
-                var dashboard = dbConnection.QuerySingleOrDefault<dynamic>(
-                    "SP_GetDashboardSummary",
-                    commandType: CommandType.StoredProcedure);
+                using var conn = CreateConnection();
+                var dashboard = conn.QuerySingleOrDefault<dynamic>(sql);
 
                 return new
                 {
@@ -525,9 +631,9 @@ namespace AquentaLibrary.Repositories
                     TotalConcessioners = dashboard?.TotalRegistered ?? 0,
                     WaterConsumedThisMonth = dashboard?.CurrentMonthConsumption ?? 0,
                     UnpaidBillsCount = dashboard?.OverdueConcessionerCount ?? 0,
-                    TotalUnpaidAmount = dashboard?.TotalOverdueAmount ?? 0,
+                    TotalUnpaidAmount = dashboard?.TotalOverdueAmount ?? 0m,
                     OverdueBillsCount = dashboard?.OverdueConcessionerCount ?? 0,
-                    TotalOverdueAmount = dashboard?.TotalOverdueAmount ?? 0
+                    TotalOverdueAmount = dashboard?.TotalOverdueAmount ?? 0m
                 };
             }
             catch (Exception ex)

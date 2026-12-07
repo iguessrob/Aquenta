@@ -1,9 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using AquentaLibrary.Models;
 using Dapper;
 
@@ -13,102 +9,109 @@ namespace AquentaLibrary.Repositories
     {
         public IEnumerable<TariffsModel> GetAllTariffs()
         {
-            return dbConnection.Query<TariffsModel>(
-                "SELECT RateID, CategoryID, TariffVersionID, CubicMeter, Amount FROM tbl_TariffRate",
-                commandType: CommandType.Text);
+            const string sql = @"
+                SELECT rateid, categoryid, tariffversionid, cubicmeter, amount
+                FROM tbl_tariffrate
+                ORDER BY tariffversionid, categoryid, cubicmeter;";
+            using var conn = CreateConnection();
+            return conn.Query<TariffsModel>(sql);
         }
 
         public TariffsModel GetTariffsById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@RateID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<TariffsModel>(
-                "SELECT RateID, CategoryID, TariffVersionID, CubicMeter, Amount FROM tbl_TariffRate WHERE RateID = @RateID",
-                parameters,
-                commandType: CommandType.Text);
+            const string sql = @"
+                SELECT rateid, categoryid, tariffversionid, cubicmeter, amount
+                FROM tbl_tariffrate
+                WHERE rateid = @RateId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<TariffsModel>(sql, new { RateId = id });
         }
 
         public IEnumerable<TariffsModel> GetTariffsByCategoryId(int categoryId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@CategoryID", categoryId, DbType.Int32);
-
-            return dbConnection.Query<TariffsModel>(
-                "SELECT RateID, CategoryID, TariffVersionID, CubicMeter, Amount FROM tbl_TariffRate WHERE CategoryID = @CategoryID",
-                parameters,
-                commandType: CommandType.Text);
+            const string sql = @"
+                SELECT rateid, categoryid, tariffversionid, cubicmeter, amount
+                FROM tbl_tariffrate
+                WHERE categoryid = @CategoryId
+                ORDER BY tariffversionid, cubicmeter;";
+            using var conn = CreateConnection();
+            return conn.Query<TariffsModel>(sql, new { CategoryId = categoryId });
         }
 
         public IEnumerable<TariffsModel> GetTariffsByVersionId(int tariffVersionId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@TariffVersionID", tariffVersionId, DbType.Int32);
-
-            return dbConnection.Query<TariffsModel>(
-                "SP_GetTariffRateByTariffVersionId",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT rateid, categoryid, tariffversionid, cubicmeter, amount
+                FROM tbl_tariffrate
+                WHERE tariffversionid = @TariffVersionId
+                ORDER BY categoryid, cubicmeter;";
+            using var conn = CreateConnection();
+            return conn.Query<TariffsModel>(sql, new { TariffVersionId = tariffVersionId });
         }
 
         public IEnumerable<TariffsModel> GetActiveTariffRates()
         {
-            return dbConnection.Query<TariffsModel>(@"
-                SELECT RateID, CategoryID, TariffVersionID, CubicMeter, Amount 
-                FROM tbl_TariffRate 
-                WHERE TariffVersionID = (
-                    SELECT TOP 1 TariffVersionID 
-                    FROM tbl_TariffVersion 
-                    WHERE IsActive = 1 
-                    ORDER BY CreatedAt DESC, TariffVersionID DESC
-                )",
-                commandType: CommandType.Text);
+            const string sql = @"
+                SELECT rateid, categoryid, tariffversionid, cubicmeter, amount
+                FROM tbl_tariffrate
+                WHERE tariffversionid = (
+                    SELECT tariffversionid
+                    FROM tbl_tariffversion
+                    WHERE isactive = TRUE
+                    ORDER BY createdat DESC, tariffversionid DESC
+                    LIMIT 1
+                )
+                ORDER BY categoryid, cubicmeter;";
+            using var conn = CreateConnection();
+            return conn.Query<TariffsModel>(sql);
         }
 
         public bool AddTariffs(TariffsModel tariff)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@CategoryID", tariff.CategoryId, DbType.Int32);
-            parameters.Add("@TariffVersionID", tariff.TariffVersionId, DbType.Int32);
-            parameters.Add("@CubicMeter", tariff.CubicMeter, DbType.Double);
-            parameters.Add("@Amount", tariff.Amount, DbType.Double);
+            const string sql = @"
+                INSERT INTO tbl_tariffrate (categoryid, tariffversionid, cubicmeter, amount)
+                VALUES (@CategoryId, @TariffVersionId, @CubicMeter, @Amount);";
 
-            var result = dbConnection.Execute(
-                "INSERT INTO tbl_TariffRate (CategoryID, TariffVersionID, CubicMeter, Amount) VALUES (@CategoryID, @TariffVersionID, @CubicMeter, @Amount)",
-                parameters,
-                commandType: CommandType.Text);
+            using var conn = CreateConnection();
+            var result = conn.Execute(sql, new
+            {
+                tariff.CategoryId,
+                tariff.TariffVersionId,
+                CubicMeter = Convert.ToDecimal(tariff.CubicMeter),
+                Amount = Convert.ToDecimal(tariff.Amount)
+            });
 
             return result > 0;
         }
 
         public bool UpdateTariffs(TariffsModel tariff)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@RateID", tariff.RateId, DbType.Int32);
-            parameters.Add("@CategoryID", tariff.CategoryId, DbType.Int32);
-            parameters.Add("@TariffVersionID", tariff.TariffVersionId, DbType.Int32);
-            parameters.Add("@CubicMeter", tariff.CubicMeter, DbType.Double);
-            parameters.Add("@Amount", tariff.Amount, DbType.Double);
+            const string sql = @"
+                UPDATE tbl_tariffrate
+                SET categoryid = @CategoryId,
+                    tariffversionid = @TariffVersionId,
+                    cubicmeter = @CubicMeter,
+                    amount = @Amount
+                WHERE rateid = @RateId;";
 
-            var result = dbConnection.Execute(
-                "UPDATE tbl_TariffRate SET CategoryID = @CategoryID, TariffVersionID = @TariffVersionID, CubicMeter = @CubicMeter, Amount = @Amount WHERE RateID = @RateID",
-                parameters,
-                commandType: CommandType.Text);
+            using var conn = CreateConnection();
+            var result = conn.Execute(sql, new
+            {
+                tariff.RateId,
+                tariff.CategoryId,
+                tariff.TariffVersionId,
+                CubicMeter = Convert.ToDecimal(tariff.CubicMeter),
+                Amount = Convert.ToDecimal(tariff.Amount)
+            });
 
             return result > 0;
         }
 
         public bool DeleteTariffs(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@RateID", id, DbType.Int32);
-
-            var result = dbConnection.Execute(
-                "DELETE FROM tbl_TariffRate WHERE RateID = @RateID",
-                parameters,
-                commandType: CommandType.Text);
-
-            return result > 0;
+            const string sql = "DELETE FROM tbl_tariffrate WHERE rateid = @RateId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { RateId = id }) > 0;
         }
     }
 }

@@ -1,18 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using AquentaLibrary.Models;
 using Dapper;
 
 namespace AquentaLibrary.Repositories
 {
-    public class UserRepository: GenericRepository<UserModel>
+    public class UserRepository : GenericRepository<UserModel>
     {
         public bool AddUser(UserModel user)
         {
+            if (user.CreatedAt == default)
+            {
+                user.CreatedAt = DateTime.UtcNow;
+            }
             return Add(user);
         }
 
@@ -21,138 +21,118 @@ namespace AquentaLibrary.Repositories
             return Delete(id);
         }
 
-        /// <summary>
-        /// Get all users using SP_GetAllUser
-        /// </summary>
         public IEnumerable<UserModel> GetAllUser()
         {
-            var parameters = new DynamicParameters();
-            return dbConnection.Query<UserModel>(
-                "SP_GetAllUser",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT userid, username, pass, firstname, lastname, userrole, createdat, isdeleted
+                FROM tbl_user
+                ORDER BY userid;";
+            using var conn = CreateConnection();
+            return conn.Query<UserModel>(sql);
         }
 
-        /// <summary>
-        /// Get user by ID using SP_GetUserById
-        /// </summary>
         public UserModel GetUserById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@UserID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<UserModel>(
-                "SP_GetUserById",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT userid, username, pass, firstname, lastname, userrole, createdat, isdeleted
+                FROM tbl_user
+                WHERE userid = @UserId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<UserModel>(sql, new { UserId = id });
         }
 
-        /// <summary>
-        /// Get user by username using SP_GetUserByUsername (for login)
-        /// </summary>
         public UserModel GetUserByUsername(string username)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@Username", username, DbType.String);
-
-            return dbConnection.QueryFirstOrDefault<UserModel>(
-                "SP_GetUserByUsername",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT userid, username, pass, firstname, lastname, userrole, createdat, isdeleted
+                FROM tbl_user
+                WHERE username = @Username;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<UserModel>(sql, new { Username = username });
         }
 
-        /// <summary>
-        /// Get user by email or account number
-        /// </summary>
         public UserModel GetUserByEmailOrAccount(string identifier)
         {
-            string query = @"
-                SELECT u.* 
-                FROM tbl_User u
-                LEFT JOIN tbl_Concessioner c ON u.UserId = c.UserId
-                WHERE (c.EmailAddress = @Identifier OR c.AccountNumber = @Identifier OR u.Username = @Identifier)
-                AND u.IsDeleted = 0";
+            const string sql = @"
+                SELECT u.userid, u.username, u.pass, u.firstname, u.lastname, u.userrole, u.createdat, u.isdeleted
+                FROM tbl_user u
+                LEFT JOIN tbl_concessioner c ON u.userid = c.userid AND c.isdeleted = FALSE
+                WHERE (c.emailaddress = @Identifier OR c.accountnumber = @Identifier OR u.username = @Identifier)
+                  AND u.isdeleted = FALSE
+                LIMIT 1;";
 
-            using var connection = CreateConnection();
-            return connection.QueryFirstOrDefault<UserModel>(query, new { Identifier = identifier });
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<UserModel>(sql, new { Identifier = identifier });
         }
 
-        /// <summary>
-        /// Insert user using SP_InsertUser
-        /// </summary>
         public int InsertUser(UserModel user)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@Username", user.UserName, DbType.String);
-            parameters.Add("@Pass", user.Pass, DbType.String);
-            parameters.Add("@FirstName", user.FirstName, DbType.String);
-            parameters.Add("@LastName", user.LastName, DbType.String);
-            parameters.Add("@UserRole", user.UserRole, DbType.String);
+            const string sql = @"
+                INSERT INTO tbl_user (username, pass, firstname, lastname, userrole, createdat, isdeleted)
+                VALUES (@UserName, @Pass, @FirstName, @LastName, @UserRole, @CreatedAt, @IsDeleted)
+                RETURNING userid;";
 
-            return dbConnection.QuerySingle<int>(
-                "SP_InsertUser",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            if (user.CreatedAt == default)
+            {
+                user.CreatedAt = DateTime.UtcNow;
+            }
+
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, user);
         }
 
-        /// <summary>
-        /// Update user using SP_UpdateUser
-        /// </summary>
         public int UpdateUserSP(UserModel user)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@UserID", user.UserId, DbType.Int32);
-            parameters.Add("@Username", user.UserName, DbType.String);
-            parameters.Add("@Pass", user.Pass, DbType.String);
-            parameters.Add("@FirstName", user.FirstName, DbType.String);
-            parameters.Add("@LastName", user.LastName, DbType.String);
-            parameters.Add("@UserRole", user.UserRole, DbType.String);
+            const string sql = @"
+                UPDATE tbl_user
+                SET username = @UserName,
+                    pass = @Pass,
+                    firstname = @FirstName,
+                    lastname = @LastName,
+                    userrole = @UserRole
+                WHERE userid = @UserId;";
 
-            return dbConnection.Execute(
-                "SP_UpdateUser",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Execute(sql, user);
         }
 
-        /// <summary>
-        /// Soft delete user using SP_DeleteUser
-        /// </summary>
         public int DeleteUserSoft(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@UserID", id, DbType.Int32);
-
-            return dbConnection.Execute(
-                "SP_DeleteUser",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "UPDATE tbl_user SET isdeleted = TRUE WHERE userid = @UserId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { UserId = id });
         }
 
-        /// <summary>
-        /// Permanent delete user using SP_DeleteUserPermanent
-        /// </summary>
         public int DeleteUserPermanent(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@UserID", id, DbType.Int32);
-
-            return dbConnection.Execute(
-                "SP_DeleteUserPermanent",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "DELETE FROM tbl_user WHERE userid = @UserId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { UserId = id });
         }
 
         public bool UpdateUser(UserModel user)
         {
-            return Update(user);
+            const string sql = @"
+                UPDATE tbl_user
+                SET username = @UserName,
+                    pass = @Pass,
+                    firstname = @FirstName,
+                    lastname = @LastName,
+                    userrole = @UserRole,
+                    createdat = CASE WHEN @CreatedAt > TIMESTAMP '1900-01-01' THEN @CreatedAt ELSE createdat END,
+                    isdeleted = @IsDeleted
+                WHERE userid = @UserId;";
+
+            using var conn = CreateConnection();
+            return conn.Execute(sql, user) == 1;
         }
 
         public bool UpdatePassword(int userId, string newPassword)
         {
             string hashedPassword = BCrypt.Net.BCrypt.EnhancedHashPassword(newPassword);
-            string query = "UPDATE tbl_User SET Pass = @Password WHERE UserId = @UserId";
-            using var connection = CreateConnection();
-            int affected = connection.Execute(query, new { UserId = userId, Password = hashedPassword });
+            const string sql = "UPDATE tbl_user SET pass = @Password WHERE userid = @UserId;";
+            using var conn = CreateConnection();
+            int affected = conn.Execute(sql, new { UserId = userId, Password = hashedPassword });
             return affected == 1;
         }
     }

@@ -29,7 +29,7 @@ namespace AquentaLibrary.Models
         [Column("CurrentReading")]
         public int CurrentReading { get; set; }
 
-        [Column("Consumption")]
+        [NotMapped]
         public int Consumption { get; set; }
 
         [Column("BillAmount")]

@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.Data;
 using AquentaLibrary.Models;
 using Dapper;
 
@@ -10,72 +8,144 @@ namespace AquentaLibrary.Repositories
     {
         public IEnumerable<TariffVersionModel> GetAllTariffVersions()
         {
-            return dbConnection.Query<TariffVersionModel>(
-                "SP_GetAllTariffVersion",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT tariffversionid, versionname, isactive, createdat
+                FROM tbl_tariffversion
+                ORDER BY isactive DESC, createdat DESC, tariffversionid DESC;";
+            using var conn = CreateConnection();
+            return conn.Query<TariffVersionModel>(sql);
         }
 
         public TariffVersionModel GetTariffVersionById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@TariffVersionID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<TariffVersionModel>(
-                "SELECT TariffVersionID, VersionName, IsActive, CreatedAt FROM tbl_TariffVersion WHERE TariffVersionID = @TariffVersionID",
-                parameters,
-                commandType: CommandType.Text);
+            const string sql = @"
+                SELECT tariffversionid, versionname, isactive, createdat
+                FROM tbl_tariffversion
+                WHERE tariffversionid = @TariffVersionId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<TariffVersionModel>(sql, new { TariffVersionId = id });
         }
 
         public TariffVersionModel GetActiveTariffVersion()
         {
-            return dbConnection.QueryFirstOrDefault<TariffVersionModel>(
-                "SP_GetActiveTariffVersion",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT tariffversionid, versionname, isactive, createdat
+                FROM tbl_tariffversion
+                WHERE isactive = TRUE
+                ORDER BY createdat DESC, tariffversionid DESC
+                LIMIT 1;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<TariffVersionModel>(sql);
         }
 
         public int CreateFromCurrentAndSetActive(string versionName)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@NewVersionName", versionName, DbType.String);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                var oldActiveId = conn.QueryFirstOrDefault<int?>(
+                    @"SELECT tariffversionid
+                      FROM tbl_tariffversion
+                      WHERE isactive = TRUE
+                      ORDER BY createdat DESC, tariffversionid DESC
+                      LIMIT 1;",
+                    transaction: tx);
 
-            return dbConnection.QuerySingle<int>(
-                "SP_CreateTariffVersionFromCurrent",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+                conn.Execute(
+                    "UPDATE tbl_tariffversion SET isactive = FALSE WHERE isactive = TRUE;",
+                    transaction: tx);
+
+                var newId = conn.QuerySingle<int>(
+                    @"INSERT INTO tbl_tariffversion (versionname, isactive, createdat)
+                      VALUES (@NewVersionName, TRUE, NOW())
+                      RETURNING tariffversionid;",
+                    new { NewVersionName = versionName },
+                    transaction: tx);
+
+                if (oldActiveId.HasValue)
+                {
+                    conn.Execute(
+                        @"INSERT INTO tbl_tariffrate (categoryid, tariffversionid, cubicmeter, amount)
+                          SELECT categoryid, @NewId, cubicmeter, amount
+                          FROM tbl_tariffrate
+                          WHERE tariffversionid = @OldActiveId;",
+                        new { NewId = newId, OldActiveId = oldActiveId.Value },
+                        transaction: tx);
+                }
+
+                tx.Commit();
+                return newId;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
         public int SetActive(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@TariffVersionID", id, DbType.Int32);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                conn.Execute(
+                    "UPDATE tbl_tariffversion SET isactive = FALSE WHERE isactive = TRUE;",
+                    transaction: tx);
 
-            return dbConnection.Execute(
-                "SP_SetActiveTariffVersion",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+                var affected = conn.Execute(
+                    "UPDATE tbl_tariffversion SET isactive = TRUE WHERE tariffversionid = @TariffVersionId;",
+                    new { TariffVersionId = id },
+                    transaction: tx);
+
+                tx.Commit();
+                return affected;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
         public int UpdateTariffVersionName(int id, string newName)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@TariffVersionID", id, DbType.Int32);
-            parameters.Add("@NewName", newName, DbType.String);
-
-            return dbConnection.Execute(
-                "SP_UpdateTariffVersionName",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                UPDATE tbl_tariffversion
+                SET versionname = @NewName
+                WHERE tariffversionid = @TariffVersionId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { TariffVersionId = id, NewName = newName });
         }
 
         public int DeleteTariffVersionSP(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@TariffVersionID", id, DbType.Int32);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                conn.Execute(
+                    "DELETE FROM tbl_tariffrate WHERE tariffversionid = @TariffVersionId;",
+                    new { TariffVersionId = id },
+                    transaction: tx);
 
-            return dbConnection.Execute(
-                "SP_DeleteTariffVersion",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+                var affected = conn.Execute(
+                    "DELETE FROM tbl_tariffversion WHERE tariffversionid = @TariffVersionId;",
+                    new { TariffVersionId = id },
+                    transaction: tx);
+
+                tx.Commit();
+                return affected;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
     }
 }

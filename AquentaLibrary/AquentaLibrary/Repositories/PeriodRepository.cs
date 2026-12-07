@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Collections.Generic;
 using AquentaLibrary.Models;
 using Dapper;
 
@@ -21,83 +16,46 @@ namespace AquentaLibrary.Repositories
             return Delete(id);
         }
 
-        /// <summary>
-        /// Get all periods using SP_GetAllPeriod
-        /// </summary>
         public IEnumerable<PeriodModel> GetAllPeriod()
         {
-            return dbConnection.Query<PeriodModel>(
-                "SP_GetAllPeriod",
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT periodid, periodstart, periodend FROM tbl_period ORDER BY periodid DESC;";
+            using var conn = CreateConnection();
+            return conn.Query<PeriodModel>(sql);
         }
 
-        /// <summary>
-        /// Get period by ID using SP_GetPeriodById
-        /// </summary>
         public PeriodModel GetPeriodById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@PeriodID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<PeriodModel>(
-                "SP_GetPeriodById",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT periodid, periodstart, periodend FROM tbl_period WHERE periodid = @PeriodId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<PeriodModel>(sql, new { PeriodId = id });
         }
 
-        /// <summary>
-        /// Get latest period using SP_GetLatestPeriod
-        /// </summary>
         public PeriodModel GetLatestPeriod()
         {
-            return dbConnection.QueryFirstOrDefault<PeriodModel>(
-                "SP_GetLatestPeriod",
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT periodid, periodstart, periodend FROM tbl_period ORDER BY periodend DESC LIMIT 1;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<PeriodModel>(sql);
         }
 
-        /// <summary>
-        /// Insert period using SP_InsertPeriod
-        /// </summary>
         public int InsertPeriod(PeriodModel period)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@PeriodStart", period.PeriodStart, DbType.DateTime);
-            parameters.Add("@PeriodEnd", period.PeriodEnd, DbType.DateTime);
-
-            return dbConnection.QuerySingle<int>(
-                "SP_InsertPeriod",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "INSERT INTO tbl_period (periodstart, periodend) VALUES (@PeriodStart, @PeriodEnd) RETURNING periodid;";
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, new { period.PeriodStart, period.PeriodEnd });
         }
 
-        /// <summary>
-        /// Update period using SP_UpdatePeriod
-        /// </summary>
         public int UpdatePeriodSP(PeriodModel period)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@PeriodId", period.PeriodId, DbType.Int32);
-            parameters.Add("@PeriodStart", period.PeriodStart, DbType.DateTime);
-            parameters.Add("@PeriodEnd", period.PeriodEnd, DbType.DateTime);
-
-            return dbConnection.Execute(
-                "SP_UpdatePeriod",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "UPDATE tbl_period SET periodstart = @PeriodStart, periodend = @PeriodEnd WHERE periodid = @PeriodId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { period.PeriodId, period.PeriodStart, period.PeriodEnd });
         }
 
-        /// <summary>
-        /// Delete period using SP_DeletePeriod
-        /// </summary>
         public int DeletePeriodSP(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@PeriodID", id, DbType.Int32);
-
-            return dbConnection.Execute(
-                "SP_DeletePeriod",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "DELETE FROM tbl_period WHERE periodid = @PeriodId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { PeriodId = id });
         }
 
         public bool UpdatePeriod(PeriodModel period)

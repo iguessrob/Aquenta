@@ -1,12 +1,13 @@
-using Microsoft.AspNetCore.Mvc;
-using AquentaLibrary.Repositories;
 using System;
+using AquentaLibrary.Repositories;
+using Microsoft.AspNetCore.Mvc;
+using Npgsql;
 
 namespace AquentaAPI.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    [Route("[controller]")] // Flexible routing
+    [Route("[controller]")]
     public class HealthController : ControllerBase
     {
         [HttpGet]
@@ -15,11 +16,19 @@ namespace AquentaAPI.Controllers
             try
             {
                 var connectionString = SqlConnectionResolver.GetWorkingConnectionString();
-                var displayString = connectionString.Split(';')[0];
-                return Ok(new { 
-                    Status = "Healthy", 
-                    Database = "Connected", 
-                    Info = displayString,
+                using var conn = new NpgsqlConnection(connectionString);
+                conn.Open();
+                using var cmd = new NpgsqlCommand("SELECT 1", conn);
+                cmd.ExecuteScalar();
+
+                var builder = new NpgsqlConnectionStringBuilder(connectionString);
+                var displayInfo = $"Host={builder.Host};Port={builder.Port};Database={builder.Database}";
+
+                return Ok(new
+                {
+                    Status = "Healthy",
+                    Database = "Connected",
+                    Info = displayInfo,
                     Timestamp = DateTime.UtcNow
                 });
             }

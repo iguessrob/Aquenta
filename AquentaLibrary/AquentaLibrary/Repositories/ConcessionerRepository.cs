@@ -1,16 +1,15 @@
-﻿using System.Data;
-using Dapper;
-using AquentaLibrary.Models;
-using System;
+﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using AquentaLibrary.Models;
+using Dapper;
+using Npgsql;
 
 namespace AquentaLibrary.Repositories
 {
     public class ConcessionerRepository : GenericRepository<ConcessionerModel>
     {
+        private readonly ReportRepository _reportRepository = new ReportRepository();
+
         public bool AddConcessioner(ConcessionerModel concessioner)
         {
             return InsertConcessioner(concessioner) > 0;
@@ -21,235 +20,448 @@ namespace AquentaLibrary.Repositories
             return DeleteConcessionerSP(id) == 1;
         }
 
-        /// <summary>
-        /// Get all concessioners using SP_GetAllConcessioner
-        /// </summary>
         public IEnumerable<ConcessionerModel> GetAllConcessioner()
         {
-            const string query = @"
+            const string sql = @"
                 SELECT
-                    c.ConcessionerID,
-                    c.UserID,
-                    c.CategoryID,
-                    c.MembershipID,
-                    c.DistrictID,
-                    c.AccountNumber,
-                    c.AccountOrder,
-                    c.MeterNumber,
-                    c.Address,
-                    c.ContactNumber,
-                    c.EmailAddress,
-                    c.Status,
-                    c.IsDeleted
-                FROM tbl_Concessioner c
-                LEFT JOIN tbl_District d ON c.DistrictID = d.DistrictID
-                WHERE c.IsDeleted = 0
-                ORDER BY
-                    CASE
-                        WHEN UPPER(LTRIM(RTRIM(d.DistrictName))) LIKE 'PUROK %'
-                        THEN TRY_CAST(REPLACE(UPPER(LTRIM(RTRIM(d.DistrictName))), 'PUROK ', '') AS INT)
-                        ELSE 9999
-                    END,
-                    c.AccountOrder,
-                    c.ConcessionerID;";
+                    concessionerid,
+                    userid,
+                    categoryid,
+                    membershipid,
+                    districtid,
+                    accountnumber,
+                    accountorder,
+                    meternumber,
+                    address,
+                    contactnumber,
+                    emailaddress,
+                    status,
+                    isdeleted
+                FROM vw_concessionerordered
+                WHERE isdeleted = FALSE
+                ORDER BY sortdistrictorder, accountorder, concessionerid;";
 
-            return dbConnection.Query<ConcessionerModel>(query);
+            using var conn = CreateConnection();
+            return conn.Query<ConcessionerModel>(sql);
         }
 
-        /// <summary>
-        /// Get active concessioners using SP_GetAllActiveConcessioner
-        /// </summary>
         public IEnumerable<ConcessionerModel> GetAllActiveConcessioner()
         {
-            var parameters = new DynamicParameters();
-            return dbConnection.Query<ConcessionerModel>(
-                "SP_GetAllActiveConcessioner",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    concessionerid,
+                    userid,
+                    categoryid,
+                    membershipid,
+                    districtid,
+                    accountnumber,
+                    accountorder,
+                    meternumber,
+                    address,
+                    contactnumber,
+                    emailaddress,
+                    status,
+                    isdeleted
+                FROM vw_concessionerordered
+                WHERE status = 'Active'
+                  AND isdeleted = FALSE
+                ORDER BY sortdistrictorder, accountorder, concessionerid;";
+
+            using var conn = CreateConnection();
+            return conn.Query<ConcessionerModel>(sql);
         }
 
-        /// <summary>
-        /// Get concessioner by ID using SP_GetConcessionerById
-        /// </summary>
         public ConcessionerModel GetConcessionerById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@ConcessionerID", id, DbType.Int32);
+            const string sql = @"
+                SELECT
+                    concessionerid,
+                    userid,
+                    categoryid,
+                    membershipid,
+                    districtid,
+                    accountnumber,
+                    accountorder,
+                    meternumber,
+                    address,
+                    contactnumber,
+                    emailaddress,
+                    status,
+                    isdeleted
+                FROM tbl_concessioner
+                WHERE concessionerid = @ConcessionerId
+                  AND isdeleted = FALSE;";
 
-            return dbConnection.QueryFirstOrDefault<ConcessionerModel>(
-                "SP_GetConcessionerById",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<ConcessionerModel>(sql, new { ConcessionerId = id });
         }
 
-        /// <summary>
-        /// Get concessioners by status using SP_GetConcessionerByStatus
-        /// </summary>
         public IEnumerable<ConcessionerModel> GetConcessionerByStatus(string status)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@Status", status, DbType.String);
+            const string sql = @"
+                SELECT
+                    concessionerid,
+                    userid,
+                    categoryid,
+                    membershipid,
+                    districtid,
+                    accountnumber,
+                    accountorder,
+                    meternumber,
+                    address,
+                    contactnumber,
+                    emailaddress,
+                    status,
+                    isdeleted
+                FROM vw_concessionerordered
+                WHERE status = @Status
+                  AND isdeleted = FALSE
+                ORDER BY sortdistrictorder, accountorder, concessionerid;";
 
-            return dbConnection.Query<ConcessionerModel>(
-                "SP_GetConcessionerByStatus",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Query<ConcessionerModel>(sql, new { Status = status });
         }
 
-        /// <summary>
-        /// Get concessioners by district ID using SP_GetConcessionerByDistrictId
-        /// </summary>
         public IEnumerable<ConcessionerModel> GetConcessionerByDistrictId(int districtId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@DistrictID", districtId, DbType.Int32);
+            const string sql = @"
+                SELECT
+                    concessionerid,
+                    userid,
+                    categoryid,
+                    membershipid,
+                    districtid,
+                    accountnumber,
+                    accountorder,
+                    meternumber,
+                    address,
+                    contactnumber,
+                    emailaddress,
+                    status,
+                    isdeleted
+                FROM vw_concessionerordered
+                WHERE districtid = @DistrictId
+                  AND isdeleted = FALSE
+                ORDER BY accountorder, concessionerid;";
 
-            return dbConnection.Query<ConcessionerModel>(
-                "SP_GetConcessionerByDistrictId",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Query<ConcessionerModel>(sql, new { DistrictId = districtId });
         }
 
-        /// <summary>
-        /// Get concessioners by user ID using SP_GetConcessionerByUserId
-        /// </summary>
         public IEnumerable<ConcessionerModel> GetConcessionerByUserId(int userId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@UserID", userId, DbType.Int32);
+            const string sql = @"
+                SELECT
+                    concessionerid,
+                    userid,
+                    categoryid,
+                    membershipid,
+                    districtid,
+                    accountnumber,
+                    accountorder,
+                    meternumber,
+                    address,
+                    contactnumber,
+                    emailaddress,
+                    status,
+                    isdeleted
+                FROM vw_concessionerordered
+                WHERE userid = @UserId
+                  AND isdeleted = FALSE
+                ORDER BY sortdistrictorder, accountorder, concessionerid;";
 
-            return dbConnection.Query<ConcessionerModel>(
-                "SP_GetConcessionerByUserId",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Query<ConcessionerModel>(sql, new { UserId = userId });
         }
 
-        /// <summary>
-        /// Insert concessioner using SP_InsertConcessioner
-        /// </summary>
         public int InsertConcessioner(ConcessionerModel concessioner)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@UserID", concessioner.UserId, DbType.Int32);
-            parameters.Add("@CategoryID", concessioner.CategoryId, DbType.Int32);
-            parameters.Add("@MembershipID", concessioner.MembershipId, DbType.Int32);
-            parameters.Add("@DistrictID", concessioner.DistrictId, DbType.Int32);
-            parameters.Add("@AccountNumber", concessioner.AccountNumber, DbType.String);
-            parameters.Add("@AccountOrder", concessioner.AccountOrder, DbType.Int32);
-            parameters.Add("@MeterNumber", concessioner.MeterNumber, DbType.String);
-            parameters.Add("@Address", concessioner.Address, DbType.String);
-            parameters.Add("@ContactNumber", concessioner.ContactNumber, DbType.String);
-            parameters.Add("@EmailAddress", concessioner.EmailAddress, DbType.String);
-            parameters.Add("@Status", concessioner.Status, DbType.String);
+            if (concessioner.AccountOrder < 1)
+            {
+                throw new InvalidOperationException("AccountOrder must be a positive whole number.");
+            }
 
-            return dbConnection.QuerySingle<int>(
-                "SP_InsertConcessioner",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                var duplicateExists = conn.ExecuteScalar<bool>(
+                    @"SELECT EXISTS (
+                          SELECT 1
+                          FROM tbl_concessioner
+                          WHERE UPPER(BTRIM(accountnumber)) = UPPER(BTRIM(@AccountNumber))
+                            AND isdeleted = FALSE
+                      );",
+                    new { concessioner.AccountNumber },
+                    transaction: tx);
+
+                if (duplicateExists)
+                {
+                    throw new InvalidOperationException("Account number already exists.");
+                }
+
+                conn.Execute(
+                    @"UPDATE tbl_concessioner
+                      SET accountorder = accountorder + 1
+                      WHERE districtid = @DistrictId
+                        AND accountorder >= @AccountOrder
+                        AND isdeleted = FALSE;",
+                    new { concessioner.DistrictId, concessioner.AccountOrder },
+                    transaction: tx);
+
+                var newId = conn.QuerySingle<int>(
+                    @"INSERT INTO tbl_concessioner (
+                          userid, categoryid, membershipid, districtid, accountnumber, accountorder,
+                          meternumber, address, contactnumber, emailaddress, status, isdeleted
+                      )
+                      VALUES (
+                          @UserId, @CategoryId, @MembershipId, @DistrictId, @AccountNumber, @AccountOrder,
+                          @MeterNumber, @Address, @ContactNumber, @EmailAddress, @Status, FALSE
+                      )
+                      RETURNING concessionerid;",
+                    new
+                    {
+                        concessioner.UserId,
+                        concessioner.CategoryId,
+                        concessioner.MembershipId,
+                        concessioner.DistrictId,
+                        concessioner.AccountNumber,
+                        concessioner.AccountOrder,
+                        MeterNumber = concessioner.MeterNumber ?? string.Empty,
+                        Address = concessioner.Address ?? string.Empty,
+                        ContactNumber = concessioner.ContactNumber ?? string.Empty,
+                        concessioner.EmailAddress,
+                        concessioner.Status
+                    },
+                    transaction: tx);
+
+                tx.Commit();
+                return newId;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
-        /// <summary>
-        /// Update concessioner using SP_UpdateConcessioner
-        /// </summary>
         public int UpdateConcessionerSP(ConcessionerModel concessioner)
         {
-            var parameters = new DynamicParameters();
-                parameters.Add("@ConcessionerID", concessioner.ConcessionerId, DbType.Int32);
-            parameters.Add("@UserID", concessioner.UserId, DbType.Int32);
-            parameters.Add("@CategoryID", concessioner.CategoryId, DbType.Int32);
-            parameters.Add("@MembershipID", concessioner.MembershipId, DbType.Int32);
-            parameters.Add("@DistrictID", concessioner.DistrictId, DbType.Int32);
-            parameters.Add("@AccountNumber", concessioner.AccountNumber, DbType.String);
-            parameters.Add("@AccountOrder", concessioner.AccountOrder, DbType.Int32);
-            parameters.Add("@MeterNumber", concessioner.MeterNumber, DbType.String);
-            parameters.Add("@Address", concessioner.Address, DbType.String);
-            parameters.Add("@ContactNumber", concessioner.ContactNumber, DbType.String);
-            parameters.Add("@EmailAddress", concessioner.EmailAddress, DbType.String);
-            parameters.Add("@Status", concessioner.Status, DbType.String);
+            if (concessioner.AccountOrder < 1)
+            {
+                throw new InvalidOperationException("AccountOrder must be a positive whole number.");
+            }
 
-            return dbConnection.QuerySingle<int>(
-                "SP_UpdateConcessioner",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                var current = conn.QueryFirstOrDefault<(int DistrictId, int AccountOrder)?>(
+                    @"SELECT districtid, accountorder
+                      FROM tbl_concessioner
+                      WHERE concessionerid = @ConcessionerId
+                        AND isdeleted = FALSE;",
+                    new { concessioner.ConcessionerId },
+                    transaction: tx);
+
+                if (current == null)
+                {
+                    throw new InvalidOperationException("Concessioner not found.");
+                }
+
+                int currentDistrictId = current.Value.DistrictId;
+                int currentAccountOrder = current.Value.AccountOrder;
+
+                if (currentDistrictId == concessioner.DistrictId && currentAccountOrder != concessioner.AccountOrder)
+                {
+                    if (concessioner.AccountOrder > currentAccountOrder)
+                    {
+                        conn.Execute(
+                            @"UPDATE tbl_concessioner
+                              SET accountorder = accountorder - 1
+                              WHERE districtid = @DistrictId
+                                AND isdeleted = FALSE
+                                AND accountorder > @CurrentAccountOrder
+                                AND accountorder <= @AccountOrder;",
+                            new { concessioner.DistrictId, CurrentAccountOrder = currentAccountOrder, concessioner.AccountOrder },
+                            transaction: tx);
+                    }
+                    else
+                    {
+                        conn.Execute(
+                            @"UPDATE tbl_concessioner
+                              SET accountorder = accountorder + 1
+                              WHERE districtid = @DistrictId
+                                AND isdeleted = FALSE
+                                AND accountorder >= @AccountOrder
+                                AND accountorder < @CurrentAccountOrder;",
+                            new { concessioner.DistrictId, CurrentAccountOrder = currentAccountOrder, concessioner.AccountOrder },
+                            transaction: tx);
+                    }
+                }
+                else if (currentDistrictId != concessioner.DistrictId)
+                {
+                    conn.Execute(
+                        @"UPDATE tbl_concessioner
+                          SET accountorder = accountorder - 1
+                          WHERE districtid = @CurrentDistrictId
+                            AND isdeleted = FALSE
+                            AND accountorder > @CurrentAccountOrder;",
+                        new { CurrentDistrictId = currentDistrictId, CurrentAccountOrder = currentAccountOrder },
+                        transaction: tx);
+
+                    conn.Execute(
+                        @"UPDATE tbl_concessioner
+                          SET accountorder = accountorder + 1
+                          WHERE districtid = @DistrictId
+                            AND isdeleted = FALSE
+                            AND accountorder >= @AccountOrder;",
+                        new { concessioner.DistrictId, concessioner.AccountOrder },
+                        transaction: tx);
+                }
+
+                int rowsAffected = conn.Execute(
+                    @"UPDATE tbl_concessioner
+                      SET userid = @UserId,
+                          categoryid = @CategoryId,
+                          membershipid = @MembershipId,
+                          districtid = @DistrictId,
+                          accountnumber = @AccountNumber,
+                          accountorder = @AccountOrder,
+                          meternumber = @MeterNumber,
+                          address = @Address,
+                          contactnumber = @ContactNumber,
+                          emailaddress = @EmailAddress,
+                          status = @Status
+                      WHERE concessionerid = @ConcessionerId;",
+                    new
+                    {
+                        concessioner.ConcessionerId,
+                        concessioner.UserId,
+                        concessioner.CategoryId,
+                        concessioner.MembershipId,
+                        concessioner.DistrictId,
+                        concessioner.AccountNumber,
+                        concessioner.AccountOrder,
+                        MeterNumber = concessioner.MeterNumber ?? string.Empty,
+                        Address = concessioner.Address ?? string.Empty,
+                        ContactNumber = concessioner.ContactNumber ?? string.Empty,
+                        concessioner.EmailAddress,
+                        concessioner.Status
+                    },
+                    transaction: tx);
+
+                ResequenceDistrict(conn, tx, currentDistrictId);
+                if (currentDistrictId != concessioner.DistrictId)
+                {
+                    ResequenceDistrict(conn, tx, concessioner.DistrictId);
+                }
+
+                tx.Commit();
+                return rowsAffected;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
-        /// <summary>
-        /// Update concessioner using SP_UpdateConcessioner
-        /// </summary>
+        private static void ResequenceDistrict(NpgsqlConnection conn, NpgsqlTransaction tx, int districtId)
+        {
+            const string sql = @"
+                WITH ordered AS (
+                    SELECT concessionerid,
+                           ROW_NUMBER() OVER (ORDER BY accountorder, concessionerid)::int AS new_order
+                    FROM tbl_concessioner
+                    WHERE districtid = @DistrictId
+                      AND isdeleted = FALSE
+                )
+                UPDATE tbl_concessioner c
+                SET accountorder = o.new_order
+                FROM ordered o
+                WHERE c.concessionerid = o.concessionerid;";
+
+            conn.Execute(sql, new { DistrictId = districtId }, transaction: tx);
+        }
+
         public bool UpdateConcessioner(ConcessionerModel concessioner)
         {
             return UpdateConcessionerSP(concessioner) == 1;
         }
 
-        /// <summary>
-        /// Delete concessioner using SP_DeleteConcessioner
-        /// </summary>
         public int DeleteConcessionerSP(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@ConcessionerID", id, DbType.Int32);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                var target = conn.QueryFirstOrDefault<(int DistrictId, int AccountOrder)?>(
+                    @"SELECT districtid, accountorder
+                      FROM tbl_concessioner
+                      WHERE concessionerid = @ConcessionerId
+                        AND isdeleted = FALSE;",
+                    new { ConcessionerId = id },
+                    transaction: tx);
 
-            // SP_DeleteConcessioner returns a single integer column 'RowsAffected'
-            return dbConnection.QuerySingle<int>(
-                "SP_DeleteConcessioner",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+                if (target == null)
+                {
+                    tx.Rollback();
+                    return 0;
+                }
+
+                int deletedRows = conn.Execute(
+                    "UPDATE tbl_concessioner SET isdeleted = TRUE WHERE concessionerid = @ConcessionerId;",
+                    new { ConcessionerId = id },
+                    transaction: tx);
+
+                conn.Execute(
+                    @"UPDATE tbl_concessioner
+                      SET accountorder = accountorder - 1
+                      WHERE districtid = @DistrictId
+                        AND isdeleted = FALSE
+                        AND accountorder > @AccountOrder;",
+                    new { target.Value.DistrictId, target.Value.AccountOrder },
+                    transaction: tx);
+
+                tx.Commit();
+                return deletedRows;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
-        /// <summary>
-        /// Get total concessioners using SP_GetTotalConcessioners
-        /// </summary>
         public int GetTotalConcessioners()
         {
-            return dbConnection.QuerySingle<int>(
-                "SP_GetTotalConcessioners",
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT COUNT(concessionerid)::int FROM tbl_concessioner WHERE isdeleted = FALSE;";
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql);
         }
 
-        // Calls stored procedure: SP_ShowTotalActiveConcessioners @Status VARCHAR(50)
-        public int GetTotalActiveConcessioners(string status)
+        public new int GetTotalActiveConcessioners(string status)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@Status", status, DbType.String, size: 50);
-
-            return dbConnection.QuerySingle<int>(
-                "SP_ShowTotalActiveConcessioners",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            return base.GetTotalActiveConcessioners(status);
         }
 
-        /// <summary>
-        /// Get active customers with debt and water usage summary
-        /// </summary>
         public IEnumerable<dynamic> GetActiveCustomerDebtAndUsageSummary()
         {
-            return dbConnection.Query<dynamic>(
-                "SP_GetActiveCustomerDebtAndUsageSummary",
-                commandType: CommandType.StoredProcedure);
+            return _reportRepository.GetActiveCustomerDebtAndUsageSummary();
         }
 
-        /// <summary>
-        /// Get delinquent customers report
-        /// </summary>
         public IEnumerable<dynamic> GetDelinquentCustomersReport()
         {
-            return dbConnection.Query<dynamic>(
-                "SP_GetDelinquentCustomersReport",
-                commandType: CommandType.StoredProcedure);
+            return _reportRepository.GetDelinquentCustomersReport();
         }
 
-        /// <summary>
-        /// Get customer account detail report for single concessioner
-        /// </summary>
         public dynamic GetCustomerAccountDetailReport(int concessionerId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@ConcessionerID", concessionerId, DbType.Int32);
-
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetCustomerAccountDetailReport",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            return _reportRepository.GetCustomerAccountDetailReport(concessionerId);
         }
     }
 }

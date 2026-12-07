@@ -7,8 +7,13 @@ namespace AquentaLibrary.Services
 {
     public class TokenService
     {
-        // In a real application, this should be stored securely (e.g., appsettings.json or Azure Key Vault)
-        private static readonly string SecretKey = "AQUENTA_SECRET_KEY_FOR_TOKENS_2026!"; 
+        private const string FallbackSecretKey = "AQUENTA_SECRET_KEY_FOR_TOKENS_2026!";
+
+        private static string GetSecretKey()
+        {
+            var fromEnv = Environment.GetEnvironmentVariable("AQUENTA_TOKEN_SECRET");
+            return string.IsNullOrWhiteSpace(fromEnv) ? FallbackSecretKey : fromEnv.Trim();
+        } 
         
         public string GenerateResetToken(int userId, int expiryMinutes = 60)
         {
@@ -112,7 +117,7 @@ namespace AquentaLibrary.Services
 
         private byte[] GetKeyBytes()
         {
-            return SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(SecretKey));
+            return SHA256.HashData(Encoding.UTF8.GetBytes(GetSecretKey()));
         }
     }
 }

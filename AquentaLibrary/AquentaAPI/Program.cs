@@ -1,9 +1,24 @@
 using AquentaLibrary.Models;
 using AquentaLibrary.Services;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+// Respect PORT env var (e.g., Render sets PORT=10000) unless ASPNETCORE_URLS is explicitly provided.
+var portEnv = Environment.GetEnvironmentVariable("PORT");
+var aspnetUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
+if (!string.IsNullOrWhiteSpace(portEnv) && string.IsNullOrWhiteSpace(aspnetUrls))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{portEnv.Trim()}");
+}
+
+// Parse additional allowed CORS origins from CORS_ALLOWED_ORIGINS (comma-separated).
+var extraCorsOrigins = (Environment.GetEnvironmentVariable("CORS_ALLOWED_ORIGINS") ?? string.Empty)
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    .Select(o => o.TrimEnd('/'))
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
 builder.Services.AddCors(options =>
 {
@@ -11,30 +26,28 @@ builder.Services.AddCors(options =>
     {
         if (builder.Environment.IsDevelopment())
         {
-            // In Development: allow localhost for local testing
             policy.SetIsOriginAllowed(origin =>
-                    string.IsNullOrWhiteSpace(origin) ||
-                    origin == "null" ||
-                    origin.Contains("localhost") ||
-                    origin.Contains("127.0.0.1"))
+                {
+                    if (string.IsNullOrWhiteSpace(origin) || origin == "null") return true;
+                    var normalized = origin.Trim().TrimEnd('/');
+                    return normalized.Contains("localhost", StringComparison.OrdinalIgnoreCase) ||
+                           normalized.Contains("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                           extraCorsOrigins.Contains(normalized);
+                })
                 .AllowAnyHeader()
                 .AllowAnyMethod();
         }
         else
         {
-            // In Production: strictly allow only known origins
-            policy.WithOrigins(
-                    "https://www.aquenta-coop.com",
-                    "https://aquenta-coop.com")
-                .SetIsOriginAllowedToAllowWildcardSubdomains()
-                .AllowAnyHeader()
-                .AllowAnyMethod();
-
-            // Also allow Azure Static Web Apps staging environments
             policy.SetIsOriginAllowed(origin =>
-                    origin.EndsWith(".azurestaticapps.net") ||
-                    origin == "https://www.aquenta-coop.com" ||
-                    origin == "https://aquenta-coop.com")
+                {
+                    if (string.IsNullOrWhiteSpace(origin)) return false;
+                    var normalized = origin.Trim().TrimEnd('/');
+                    return normalized.Equals("https://www.aquenta-coop.com", StringComparison.OrdinalIgnoreCase) ||
+                           normalized.Equals("https://aquenta-coop.com", StringComparison.OrdinalIgnoreCase) ||
+                           normalized.EndsWith(".azurestaticapps.net", StringComparison.OrdinalIgnoreCase) ||
+                           extraCorsOrigins.Contains(normalized);
+                })
                 .AllowAnyHeader()
                 .AllowAnyMethod();
         }
@@ -42,21 +55,18 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddControllers();
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddScoped<EmailService>();
 
-// Register KeepAliveService and its HttpClient
 builder.Services.AddHttpClient("KeepAliveClient");
 builder.Services.AddHostedService<AquentaAPI.Services.KeepAliveService>();
 
 var app = builder.Build();
 
-// SECURITY: Add cache control headers
+// SECURITY: Add cache control and hardening headers
 app.Use(async (context, next) =>
 {
-    // Apply security headers to all responses
     context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, proxy-revalidate";
     context.Response.Headers["Pragma"] = "no-cache";
     context.Response.Headers["Expires"] = "0";
@@ -71,29 +81,30 @@ app.Use(async (context, next) =>
     await next();
 });
 
-// Use the properly configured CORS policy (replaces the dangerous "BULLETPROOF" middleware)
 app.UseCors("AllowFrontend");
 
-// Force HTTPS redirection
-app.UseHttpsRedirection();
+// Only redirect HTTP -> HTTPS when directly bound to an HTTPS endpoint (not behind Render/Docker reverse proxy).
+var urls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? string.Empty;
+var runningInContainer = string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase);
+var hasPortEnv = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PORT"));
+var hasRenderEnv = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RENDER"));
+if (!runningInContainer && !hasPortEnv && !hasRenderEnv && urls.Contains("https://", StringComparison.OrdinalIgnoreCase))
+{
+    app.UseHttpsRedirection();
+}
 
-// Configure the HTTP request pipeline.
 app.UseSwagger();
 app.UseSwaggerUI(c =>
 {
     c.SwaggerEndpoint("/swagger/v1/swagger.json", "Aquenta API v1");
-    // Removed c.RoutePrefix = string.Empty; to avoid root conflict
 });
 
-// 3. JWT AUTHENTICATION MIDDLEWARE
+// JWT / Session Token Authentication Middleware
 app.Use(async (context, next) =>
 {
     var path = context.Request.Path.Value?.ToLower() ?? "";
     var method = context.Request.Method.ToUpper();
 
-    // Define public endpoints that don't need a token.
-    // Use exact/anchored checks to avoid accidental auth blocking in production.
-    // Note: GET /api/landingpage/home is public (read); PUT requires Auth (write)
     var isPublicEndpoint =
         path.StartsWith("/api/user/login", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith("/api/user/forgot-password", StringComparison.OrdinalIgnoreCase) ||
@@ -109,7 +120,6 @@ app.Use(async (context, next) =>
         return;
     }
 
-    // Check for Authorization header
     var authHeader = context.Request.Headers["Authorization"].ToString();
     if (string.IsNullOrEmpty(authHeader) || !authHeader.StartsWith("Bearer "))
     {
@@ -129,7 +139,6 @@ app.Use(async (context, next) =>
         return;
     }
 
-    // Add user info to context for controllers to use if needed
     context.Items["UserId"] = userId;
     context.Items["UserRole"] = role;
 
@@ -148,7 +157,6 @@ else
 app.UseRouting();
 app.UseAuthorization();
 
-// Explicitly map controllers with a fallback to ensure routes are found
 app.MapControllers();
 app.MapControllerRoute(
     name: "default",
@@ -171,12 +179,13 @@ void SeedMissingMonthlyPeriods()
         var existingMonths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var period in periods)
         {
-            var monthStart = new DateTime(period.PeriodStart.Year, period.PeriodStart.Month, 1);
+            var monthStart = new DateTime(period.PeriodStart.Year, period.PeriodStart.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
             existingMonths.Add(monthStart.ToString("yyyy-MM"));
         }
 
         var today = DateTime.Today;
-        var previousMonthStart = new DateTime(today.AddMonths(-1).Year, today.AddMonths(-1).Month, 1);
+        var prevMonthRef = today.AddMonths(-1);
+        var previousMonthStart = new DateTime(prevMonthRef.Year, prevMonthRef.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
 
         DateTime nextMonthToCreate;
         if (periods.Count == 0)
@@ -186,7 +195,7 @@ void SeedMissingMonthlyPeriods()
         else
         {
             var latestStart = periods
-                .Select(p => new DateTime(p.PeriodStart.Year, p.PeriodStart.Month, 1))
+                .Select(p => new DateTime(p.PeriodStart.Year, p.PeriodStart.Month, 1, 0, 0, 0, DateTimeKind.Unspecified))
                 .Max();
 
             nextMonthToCreate = latestStart.AddMonths(1);
@@ -215,7 +224,8 @@ void SeedMissingMonthlyPeriods()
             existingMonths.Add(monthKey);
         }
     }
-    catch
+    catch (Exception ex)
     {
+        Console.Error.WriteLine($"[Startup] SeedMissingMonthlyPeriods skipped: {ex.Message}");
     }
 }

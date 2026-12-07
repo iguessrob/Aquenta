@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Collections.Generic;
 using AquentaLibrary.Models;
 using Dapper;
 
@@ -21,77 +16,44 @@ namespace AquentaLibrary.Repositories
             return Delete(id);
         }
 
-        /// <summary>
-        /// Get all districts using SP_GetAllDistrict
-        /// </summary>
         public IEnumerable<DistrictModel> GetAllDistrict()
         {
-            return dbConnection.Query<DistrictModel>(
-                "SP_GetAllDistrict",
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT districtid, districtname FROM tbl_district ORDER BY districtid;";
+            using var conn = CreateConnection();
+            return conn.Query<DistrictModel>(sql);
         }
 
-        /// <summary>
-        /// Get district by ID using SP_GetDistrictById
-        /// </summary>
         public DistrictModel GetDistrictById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@DistrictID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<DistrictModel>(
-                "SP_GetDistrictById",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT districtid, districtname FROM tbl_district WHERE districtid = @DistrictId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<DistrictModel>(sql, new { DistrictId = id });
         }
 
-        /// <summary>
-        /// Insert district using SP_InsertDistrict
-        /// </summary>
         public int InsertDistrict(DistrictModel district)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@DistrictName", district.DistrictName, DbType.String);
-
-            return dbConnection.QuerySingle<int>(
-                "SP_InsertDistrict",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "INSERT INTO tbl_district (districtname) VALUES (@DistrictName) RETURNING districtid;";
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, new { district.DistrictName });
         }
 
-        /// <summary>
-        /// Update district using SP_UpdateDistrict
-        /// </summary>
         public int UpdateDistrictSP(DistrictModel district)
         {
-            var parameters = new DynamicParameters();
-                parameters.Add("@DistrictID", district.DistrictId, DbType.Int32);
-            parameters.Add("@DistrictName", district.DistrictName, DbType.String);
-
-            return dbConnection.Execute(
-                "SP_UpdateDistrict",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "UPDATE tbl_district SET districtname = @DistrictName WHERE districtid = @DistrictId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { district.DistrictId, district.DistrictName });
         }
 
-        /// <summary>
-        /// Delete district using SP_DeleteDistrict
-        /// </summary>
         public int DeleteDistrictSP(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@DistrictID", id, DbType.Int32);
-
-            return dbConnection.Execute(
-                "SP_DeleteDistrict",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "DELETE FROM tbl_district WHERE districtid = @DistrictId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { DistrictId = id });
         }
 
         public bool UpdateDistrict(DistrictModel district)
         {
             return Update(district);
         }
-
     }
 }

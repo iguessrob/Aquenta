@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Collections.Generic;
 using AquentaLibrary.Models;
 using Dapper;
 
@@ -21,73 +16,39 @@ namespace AquentaLibrary.Repositories
             return Delete(id);
         }
 
-        /// <summary>
-        /// Get all memberships using SP_GetAllMembership
-        /// </summary>
         public IEnumerable<MembershipModel> GetAllMembership()
         {
-            return dbConnection.Query<MembershipModel>(
-                "SP_GetAllMembership",
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT membershipid, membershipname, discountrate FROM tbl_membership ORDER BY membershipid;";
+            using var conn = CreateConnection();
+            return conn.Query<MembershipModel>(sql);
         }
 
-        /// <summary>
-        /// Get membership by ID using SP_GetMembershipById
-        /// </summary>
         public MembershipModel GetMembershipById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@MembershipID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<MembershipModel>(
-                "SP_GetMembershipById",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT membershipid, membershipname, discountrate FROM tbl_membership WHERE membershipid = @MembershipId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<MembershipModel>(sql, new { MembershipId = id });
         }
 
-        /// <summary>
-        /// Insert membership using SP_InsertMembership
-        /// </summary>
         public int InsertMembership(MembershipModel membership)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@MembershipName", membership.MembershipName, DbType.String);
-            parameters.Add("@DiscountRate", membership.DiscountRate, DbType.Decimal);
-
-            return dbConnection.QuerySingle<int>(
-                "SP_InsertMembership",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "INSERT INTO tbl_membership (membershipname, discountrate) VALUES (@MembershipName, @DiscountRate) RETURNING membershipid;";
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, new { membership.MembershipName, membership.DiscountRate });
         }
 
-        /// <summary>
-        /// Update membership using SP_UpdateMembership
-        /// </summary>
         public int UpdateMembershipSP(MembershipModel membership)
         {
-            var parameters = new DynamicParameters();
-                parameters.Add("@MembershipID", membership.MembershipId, DbType.Int32);
-            parameters.Add("@MembershipName", membership.MembershipName, DbType.String);
-            parameters.Add("@DiscountRate", membership.DiscountRate, DbType.Decimal);
-
-            return dbConnection.Execute(
-                "SP_UpdateMembership",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "UPDATE tbl_membership SET membershipname = @MembershipName, discountrate = @DiscountRate WHERE membershipid = @MembershipId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { membership.MembershipId, membership.MembershipName, membership.DiscountRate });
         }
 
-        /// <summary>
-        /// Delete membership using SP_DeleteMembership
-        /// </summary>
         public int DeleteMembershipSP(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@MembershipID", id, DbType.Int32);
-
-            return dbConnection.Execute(
-                "SP_DeleteMembership",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "DELETE FROM tbl_membership WHERE membershipid = @MembershipId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { MembershipId = id });
         }
 
         public bool UpdateMembership(MembershipModel membership)

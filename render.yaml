@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: aquenta-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: DATABASE_URL
+        sync: false
+      - key: AQUENTA_TOKEN_SECRET
+        generateValue: true
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://aquenta-coop.com,https://www.aquenta-coop.com
+      - key: SmtpSettings__Password
+        sync: false
