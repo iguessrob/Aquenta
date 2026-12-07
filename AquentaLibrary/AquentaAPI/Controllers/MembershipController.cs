@@ -1,3 +1,4 @@
+using AquentaAPI.Services;
 using AquentaLibrary.Models;
 using AquentaLibrary.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -8,14 +9,22 @@ namespace AquentaAPI.Controllers
     [ApiController]
     public class MembershipController : Controller
     {
-        MembershipServices membershipServices = new MembershipServices();
+        private readonly MembershipServices membershipServices = new MembershipServices();
+        private readonly ReferenceCache _cache;
+
+        public MembershipController(ReferenceCache cache)
+        {
+            _cache = cache;
+        }
 
         [HttpPost]
         public ActionResult<bool> AddMembership(MembershipModel membership)
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(membershipServices.Add(membership));
+            var result = membershipServices.Add(membership);
+            if (result) _cache.InvalidateMemberships();
+            return Ok(result);
         }
 
         [HttpPut]
@@ -23,7 +32,9 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(membershipServices.Update(membership));
+            var result = membershipServices.Update(membership);
+            if (result) _cache.InvalidateMemberships();
+            return Ok(result);
         }
 
         [HttpGet]
@@ -32,7 +43,7 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            var membership = membershipServices.GetAll();
+            var membership = _cache.GetOrCreateMemberships(() => membershipServices.GetAll());
             return Ok(membership);
         }
 
@@ -52,7 +63,9 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(membershipServices.Delete(id));
+            var result = membershipServices.Delete(id);
+            if (result) _cache.InvalidateMemberships();
+            return Ok(result);
         }
     }
 }

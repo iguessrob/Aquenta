@@ -13,6 +13,16 @@ namespace AquentaAPI.Controllers
         [HttpGet]
         public IActionResult Get()
         {
+            return Ok(new
+            {
+                Status = "Healthy",
+                Timestamp = DateTime.UtcNow
+            });
+        }
+
+        [HttpGet("db")]
+        public IActionResult GetDb()
+        {
             try
             {
                 var connectionString = SqlConnectionResolver.GetWorkingConnectionString();

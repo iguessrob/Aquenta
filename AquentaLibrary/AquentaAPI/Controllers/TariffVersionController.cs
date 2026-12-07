@@ -1,3 +1,4 @@
+using AquentaAPI.Services;
 using AquentaLibrary.Models;
 using AquentaLibrary.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,12 @@ namespace AquentaAPI.Controllers
     public class TariffVersionController : Controller
     {
         private readonly TariffVersionServices tariffVersionServices = new TariffVersionServices();
+        private readonly ReferenceCache _cache;
+
+        public TariffVersionController(ReferenceCache cache)
+        {
+            _cache = cache;
+        }
 
         [HttpPost("create-current")]
         public ActionResult<int> CreateTariffVersionFromCurrent([FromBody] TariffVersionModel request)
@@ -22,6 +29,7 @@ namespace AquentaAPI.Controllers
             }
 
             var newId = tariffVersionServices.CreateFromCurrentAndSetActive(request.VersionName.Trim());
+            _cache.InvalidateTariffVersions();
             return Ok(newId);
         }
 
@@ -33,6 +41,7 @@ namespace AquentaAPI.Controllers
 
             if (string.IsNullOrWhiteSpace(newName)) return BadRequest("New name is required.");
             var result = tariffVersionServices.UpdateName(id, newName);
+            _cache.InvalidateTariffVersions();
             return Ok(result);
         }
 
@@ -42,7 +51,7 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            var versions = tariffVersionServices.GetAll();
+            var versions = _cache.GetOrCreateTariffVersions(() => tariffVersionServices.GetAll());
             return Ok(versions);
         }
 
@@ -52,7 +61,7 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            var version = tariffVersionServices.GetActiveVersion();
+            var version = _cache.GetOrCreateActiveTariffVersion(() => tariffVersionServices.GetActiveVersion());
             return Ok(version);
         }
 
@@ -73,7 +82,9 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            return Ok(tariffVersionServices.Delete(id));
+            var result = tariffVersionServices.Delete(id);
+            _cache.InvalidateTariffVersions();
+            return Ok(result);
         }
 
         [HttpPost("set-active/{id}")]
@@ -83,6 +94,7 @@ namespace AquentaAPI.Controllers
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
             var result = tariffVersionServices.SetActive(id);
+            _cache.InvalidateTariffVersions();
             return Ok(result);
         }
     }

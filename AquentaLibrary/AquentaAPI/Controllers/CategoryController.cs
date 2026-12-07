@@ -1,3 +1,4 @@
+using AquentaAPI.Services;
 using AquentaLibrary.Models;
 using AquentaLibrary.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -8,14 +9,22 @@ namespace AquentaAPI.Controllers
     [ApiController]
     public class CategoryController : Controller
     {
-        CategoryServices categoryServices = new CategoryServices();
+        private readonly CategoryServices categoryServices = new CategoryServices();
+        private readonly ReferenceCache _cache;
+
+        public CategoryController(ReferenceCache cache)
+        {
+            _cache = cache;
+        }
 
         [HttpPost]
         public ActionResult<bool> AddCategory(CategoryModel category)
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(categoryServices.Add(category));
+            var result = categoryServices.Add(category);
+            if (result) _cache.InvalidateCategories();
+            return Ok(result);
         }
 
         [HttpPut]
@@ -23,7 +32,9 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(categoryServices.Update(category));
+            var result = categoryServices.Update(category);
+            if (result) _cache.InvalidateCategories();
+            return Ok(result);
         }
 
         [HttpGet]
@@ -32,8 +43,8 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            var user = categoryServices.GetAll();
-            return Ok(user);
+            var categories = _cache.GetOrCreateCategories(() => categoryServices.GetAll());
+            return Ok(categories);
         }
 
         [HttpGet("{id}")]
@@ -52,7 +63,9 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(categoryServices.Delete(id));
+            var result = categoryServices.Delete(id);
+            if (result) _cache.InvalidateCategories();
+            return Ok(result);
         }
     }
 }

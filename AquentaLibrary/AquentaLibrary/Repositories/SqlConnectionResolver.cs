@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Npgsql;
 
@@ -43,6 +44,11 @@ namespace AquentaLibrary.Repositories
             if (candidates.Count == 0)
             {
                 candidates.Add(NormalizeConnectionString(LocalDevFallback));
+            }
+
+            if (candidates.Count == 1)
+            {
+                return candidates[0];
             }
 
             Exception? lastError = null;
@@ -199,6 +205,18 @@ namespace AquentaLibrary.Repositories
                                 builder.MinPoolSize = minPool;
                             }
                             break;
+                        case "connection_idle_lifetime":
+                            if (int.TryParse(val, out var idleLifetime))
+                            {
+                                builder.ConnectionIdleLifetime = idleLifetime;
+                            }
+                            break;
+                        case "connection_pruning_interval":
+                            if (int.TryParse(val, out var pruningInterval))
+                            {
+                                builder.ConnectionPruningInterval = pruningInterval;
+                            }
+                            break;
                         case "application_name":
                             if (!string.IsNullOrEmpty(val))
                             {
@@ -229,6 +247,38 @@ namespace AquentaLibrary.Repositories
             {
                 builder.MaxAutoPrepare = 0;
                 builder.NoResetOnClose = true;
+            }
+
+            ApplyPoolingDefaults(builder);
+        }
+
+        private static void ApplyPoolingDefaults(NpgsqlConnectionStringBuilder builder)
+        {
+            var explicitKeys = new HashSet<string>(builder.Keys.Cast<string>(), StringComparer.OrdinalIgnoreCase);
+
+            if (!explicitKeys.Contains("Minimum Pool Size"))
+            {
+                builder.MinPoolSize = 0;
+            }
+
+            if (!explicitKeys.Contains("Maximum Pool Size"))
+            {
+                builder.MaxPoolSize = Math.Max(10, builder.MinPoolSize);
+            }
+
+            if (!explicitKeys.Contains("Connection Idle Lifetime"))
+            {
+                builder.ConnectionIdleLifetime = 60;
+            }
+
+            if (!explicitKeys.Contains("Connection Pruning Interval"))
+            {
+                builder.ConnectionPruningInterval = 10;
+            }
+
+            if (!explicitKeys.Contains("Timeout"))
+            {
+                builder.Timeout = 30;
             }
         }
 
