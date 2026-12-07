@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Collections.Generic;
 using AquentaLibrary.Models;
 using Dapper;
 
@@ -21,77 +16,44 @@ namespace AquentaLibrary.Repositories
             return Delete(id);
         }
 
-        /// <summary>
-        /// Get all categories using SP_GetAllCategory
-        /// </summary>
         public IEnumerable<CategoryModel> GetAllCategory()
         {
-            return dbConnection.Query<CategoryModel>(
-                "SP_GetAllCategory",
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT categoryid, categoryname FROM tbl_category ORDER BY categoryid;";
+            using var conn = CreateConnection();
+            return conn.Query<CategoryModel>(sql);
         }
 
-        /// <summary>
-        /// Get category by ID using SP_GetCategoryById
-        /// </summary>
         public CategoryModel GetCategoryById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@CategoryID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<CategoryModel>(
-                "SP_GetCategoryById",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "SELECT categoryid, categoryname FROM tbl_category WHERE categoryid = @CategoryId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<CategoryModel>(sql, new { CategoryId = id });
         }
 
-        /// <summary>
-        /// Insert category using SP_InsertCategory
-        /// </summary>
         public int InsertCategory(CategoryModel category)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@CategoryName", category.CategoryName, DbType.String);
-
-            return dbConnection.QuerySingle<int>(
-                "SP_InsertCategory",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "INSERT INTO tbl_category (categoryname) VALUES (@CategoryName) RETURNING categoryid;";
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, new { category.CategoryName });
         }
 
-        /// <summary>
-        /// Update category using SP_UpdateCategory
-        /// </summary>
         public int UpdateCategorySP(CategoryModel category)
         {
-            var parameters = new DynamicParameters();
-                parameters.Add("@CategoryId", category.CategoryId, DbType.Int32);
-            parameters.Add("@CategoryName", category.CategoryName, DbType.String);
-
-            return dbConnection.Execute(
-                "SP_UpdateCategory",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "UPDATE tbl_category SET categoryname = @CategoryName WHERE categoryid = @CategoryId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { category.CategoryId, category.CategoryName });
         }
 
-        /// <summary>
-        /// Delete category using SP_DeleteCategory
-        /// </summary>
         public int DeleteCategorySP(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@CategoryID", id, DbType.Int32);
-
-            return dbConnection.Execute(
-                "SP_DeleteCategory",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "DELETE FROM tbl_category WHERE categoryid = @CategoryId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { CategoryId = id });
         }
 
         public bool UpdateCategory(CategoryModel category)
         {
             return Update(category);
         }
-
     }
 }

@@ -1,9 +1,8 @@
-using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Linq;
 using AquentaLibrary.Models;
 using Dapper;
+using Npgsql;
 
 namespace AquentaLibrary.Repositories
 {
@@ -11,21 +10,28 @@ namespace AquentaLibrary.Repositories
     {
         protected string ConnectionString => SqlConnectionResolver.GetWorkingConnectionString();
 
-        protected IDbConnection CreateConnection()
+        protected NpgsqlConnection CreateConnection()
         {
-            return new Microsoft.Data.SqlClient.SqlConnection(ConnectionString);
+            return new NpgsqlConnection(ConnectionString);
         }
 
         public LandingPageSettingsModel GetSettings()
         {
-            const string sql = "SELECT TOP 1 * FROM dbo.tbl_LandingPageSettings";
+            const string sql = @"
+                SELECT landingpagesettingsid, officename, address, officehours, landlinenumber, emailaddress, googlemapsembedcode
+                FROM tbl_landingpagesettings
+                ORDER BY landingpagesettingsid
+                LIMIT 1;";
             using var db = CreateConnection();
             return db.QueryFirstOrDefault<LandingPageSettingsModel>(sql);
         }
 
         public IEnumerable<LandingPageFaqModel> GetFaqs()
         {
-            const string sql = "SELECT * FROM dbo.tbl_LandingPageFaq ORDER BY SortOrder, LandingPageFaqID";
+            const string sql = @"
+                SELECT landingpagefaqid, question, answer, sortorder
+                FROM tbl_landingpagefaq
+                ORDER BY sortorder, landingpagefaqid;";
             using var db = CreateConnection();
             return db.Query<LandingPageFaqModel>(sql);
         }
@@ -33,24 +39,40 @@ namespace AquentaLibrary.Repositories
         public bool UpsertSettings(LandingPageSettingsModel settings)
         {
             using var db = CreateConnection();
-            var existing = db.QueryFirstOrDefault<int?>("SELECT TOP 1 LandingPageSettingsID FROM dbo.tbl_LandingPageSettings");
+            var existing = db.QueryFirstOrDefault<int?>(
+                "SELECT landingpagesettingsid FROM tbl_landingpagesettings ORDER BY landingpagesettingsid LIMIT 1;");
+
             if (existing == null)
             {
-                const string insert = @"INSERT INTO dbo.tbl_LandingPageSettings
-(OfficeName, Address, OfficeHours, LandlineNumber, EmailAddress, GoogleMapsEmbedCode)
-VALUES (@OfficeName, @Address, @OfficeHours, @LandlineNumber, @EmailAddress, @GoogleMapsEmbedCode);";
+                const string insert = @"
+                    INSERT INTO tbl_landingpagesettings
+                        (officename, address, officehours, landlinenumber, emailaddress, googlemapsembedcode)
+                    VALUES
+                        (@OfficeName, @Address, @OfficeHours, @LandlineNumber, @EmailAddress, @GoogleMapsEmbedCode);";
                 var rows = db.Execute(insert, settings);
                 return rows >= 1;
             }
 
-            const string update = @"UPDATE dbo.tbl_LandingPageSettings SET
-OfficeName = @OfficeName,
-Address = @Address,
-OfficeHours = @OfficeHours,
-LandlineNumber = @LandlineNumber,
-EmailAddress = @EmailAddress,
-GoogleMapsEmbedCode = @GoogleMapsEmbedCode";
-            var affected = db.Execute(update, settings);
+            const string update = @"
+                UPDATE tbl_landingpagesettings
+                SET officename = @OfficeName,
+                    address = @Address,
+                    officehours = @OfficeHours,
+                    landlinenumber = @LandlineNumber,
+                    emailaddress = @EmailAddress,
+                    googlemapsembedcode = @GoogleMapsEmbedCode
+                WHERE landingpagesettingsid = @ExistingId;";
+
+            var affected = db.Execute(update, new
+            {
+                settings.OfficeName,
+                settings.Address,
+                settings.OfficeHours,
+                settings.LandlineNumber,
+                settings.EmailAddress,
+                settings.GoogleMapsEmbedCode,
+                ExistingId = existing.Value
+            });
             return affected >= 1;
         }
 
@@ -72,14 +94,20 @@ GoogleMapsEmbedCode = @GoogleMapsEmbedCode";
             using var tran = db.BeginTransaction();
             try
             {
-                var existingFaqIds = db.Query<int>("SELECT LandingPageFaqID FROM dbo.tbl_LandingPageFaq", transaction: tran).ToHashSet();
-                var incomingFaqIds = orderedFaqs.Where(faq => faq.LandingPageFaqID > 0).Select(faq => faq.LandingPageFaqID).ToHashSet();
+                var existingFaqIds = db.Query<int>(
+                    "SELECT landingpagefaqid FROM tbl_landingpagefaq;",
+                    transaction: tran).ToHashSet();
 
-                var idsToDelete = existingFaqIds.Except(incomingFaqIds).ToList();
-                if (idsToDelete.Count > 0)
+                var incomingFaqIds = orderedFaqs
+                    .Where(faq => faq.LandingPageFaqID > 0)
+                    .Select(faq => faq.LandingPageFaqID)
+                    .ToHashSet();
+
+                var idsToDelete = existingFaqIds.Except(incomingFaqIds).ToArray();
+                if (idsToDelete.Length > 0)
                 {
                     db.Execute(
-                        "DELETE FROM dbo.tbl_LandingPageFaq WHERE LandingPageFaqID IN @Ids",
+                        "DELETE FROM tbl_landingpagefaq WHERE landingpagefaqid = ANY(@Ids);",
                         new { Ids = idsToDelete },
                         transaction: tran);
                 }
@@ -88,17 +116,23 @@ GoogleMapsEmbedCode = @GoogleMapsEmbedCode";
                 {
                     if (faq.LandingPageFaqID > 0 && existingFaqIds.Contains(faq.LandingPageFaqID))
                     {
-                        db.Execute(@"UPDATE dbo.tbl_LandingPageFaq
-SET Question = @Question,
-    Answer = @Answer,
-    SortOrder = @SortOrder
-WHERE LandingPageFaqID = @LandingPageFaqID;", faq, transaction: tran);
+                        db.Execute(@"
+                            UPDATE tbl_landingpagefaq
+                            SET question = @Question,
+                                answer = @Answer,
+                                sortorder = @SortOrder
+                            WHERE landingpagefaqid = @LandingPageFaqID;",
+                            faq,
+                            transaction: tran);
                     }
                     else
                     {
-                        var newId = db.ExecuteScalar<int>(@"INSERT INTO dbo.tbl_LandingPageFaq (Question, Answer, SortOrder)
-VALUES (@Question, @Answer, @SortOrder);
-SELECT CAST(SCOPE_IDENTITY() AS int);", faq, transaction: tran);
+                        var newId = db.ExecuteScalar<int>(@"
+                            INSERT INTO tbl_landingpagefaq (question, answer, sortorder)
+                            VALUES (@Question, @Answer, @SortOrder)
+                            RETURNING landingpagefaqid;",
+                            faq,
+                            transaction: tran);
                         faq.LandingPageFaqID = newId;
                     }
                 }

@@ -1,18 +1,30 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using AquentaLibrary.Models;
 using Dapper;
+using Npgsql;
 
 namespace AquentaLibrary.Repositories
 {
     public class PaymentRepository : GenericRepository<PaymentModel>
     {
+        private readonly ReportRepository _reportRepository = new ReportRepository();
+
+        private sealed class UnpaidBillingRow
+        {
+            public int BillingId { get; set; }
+            public decimal BillTotal { get; set; }
+            public decimal ExistingPaid { get; set; }
+            public decimal Outstanding { get; set; }
+        }
+
         public bool AddPayment(PaymentModel payment)
         {
+            if (payment.DatePaid == default)
+            {
+                payment.DatePaid = DateTime.Now;
+            }
             return Add(payment);
         }
 
@@ -21,158 +33,292 @@ namespace AquentaLibrary.Repositories
             return Delete(id);
         }
 
-        /// <summary>
-        /// Get all payments using SP_GetAllPayment
-        /// </summary>
         public IEnumerable<PaymentModel> GetAllPayment()
         {
-            return dbConnection.Query<PaymentModel>(
-                "SP_GetAllPayment",
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT
+                    COALESCE(p.paymentid, 0) AS PaymentId,
+                    b.billingid AS BillingId,
+                    COALESCE(p.amountpaid, 0.00) AS AmountPaid,
+                    p.datepaid AS DatePaid,
+                    b.billamount AS BillAmount,
+                    COALESCE(b.penalty, 0.00) AS Penalty,
+                    b.billstatus AS BillStatus,
+                    b.concessionerid AS ConcessionerID,
+                    per.periodstart AS PeriodStart,
+                    per.periodend AS PeriodEnd,
+                    COALESCE(arr.arrears, 0.00) AS Arrears
+                FROM tbl_billing b
+                LEFT JOIN tbl_payment p ON b.billingid = p.billingid
+                INNER JOIN tbl_period per ON b.periodid = per.periodid
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(SUM(sub.outstanding), 0.00) AS arrears
+                    FROM (
+                        SELECT
+                            b2.billamount + COALESCE(b2.penalty, 0.00)
+                            - COALESCE((SELECT SUM(p2.amountpaid) FROM tbl_payment p2 WHERE p2.billingid = b2.billingid), 0.00) AS outstanding
+                        FROM tbl_billing b2
+                        INNER JOIN tbl_period per2 ON b2.periodid = per2.periodid
+                        WHERE b2.concessionerid = b.concessionerid
+                          AND per2.periodend < per.periodend
+                          AND b2.billstatus IN ('Unpaid', 'Overdue', 'Partial')
+                    ) sub
+                    WHERE sub.outstanding > 0
+                ) arr
+                ORDER BY b.billingid DESC;";
+
+            using var conn = CreateConnection();
+            return conn.Query<PaymentModel>(sql);
         }
 
-        /// <summary>
-        /// Get payment by ID using SP_GetPaymentById
-        /// </summary>
         public PaymentModel GetPaymentById(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@PaymentID", id, DbType.Int32);
-
-            return dbConnection.QueryFirstOrDefault<PaymentModel>(
-                "SP_GetPaymentById",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT paymentid, billingid, amountpaid, datepaid
+                FROM tbl_payment
+                WHERE paymentid = @PaymentId;";
+            using var conn = CreateConnection();
+            return conn.QueryFirstOrDefault<PaymentModel>(sql, new { PaymentId = id });
         }
 
-        /// <summary>
-        /// Get payments by billing ID using SP_GetPaymentByBillingId
-        /// </summary>
         public IEnumerable<PaymentModel> GetPaymentByBillingId(int billingId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@BillingID", billingId, DbType.Int32);
-
-            return dbConnection.Query<PaymentModel>(
-                "SP_GetPaymentByBillingId",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = @"
+                SELECT paymentid, billingid, amountpaid, datepaid
+                FROM tbl_payment
+                WHERE billingid = @BillingId
+                ORDER BY datepaid DESC;";
+            using var conn = CreateConnection();
+            return conn.Query<PaymentModel>(sql, new { BillingId = billingId });
         }
 
-        /// <summary>
-        /// Insert payment using SP_InsertPayment
-        /// </summary>
         public int InsertPayment(PaymentModel payment)
         {
-            var parameters = new DynamicParameters();
-               parameters.Add("@PaymentID", payment.PaymentId, DbType.Int32);
-               parameters.Add("@BillingID", payment.BillingId, DbType.Int32);
-            parameters.Add("@AmountPaid", payment.AmountPaid, DbType.Decimal);
-               parameters.Add("@DatePaid", payment.DatePaid, DbType.DateTime);
+            const string sql = @"
+                INSERT INTO tbl_payment (billingid, amountpaid, datepaid)
+                VALUES (@BillingId, @AmountPaid, @DatePaid)
+                RETURNING paymentid;";
 
-            return dbConnection.QuerySingle<int>(
-                "SP_InsertPayment",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            var datePaid = payment.DatePaid == default ? DateTime.Now : payment.DatePaid;
+            using var conn = CreateConnection();
+            return conn.QuerySingle<int>(sql, new
+            {
+                payment.BillingId,
+                payment.AmountPaid,
+                DatePaid = datePaid
+            });
         }
 
-        /// <summary>
-        /// Update payment using SP_UpdatePayment
-        /// </summary>
         public int UpdatePaymentSP(PaymentModel payment)
         {
-            var parameters = new DynamicParameters();
-                parameters.Add("@PaymentID", payment.PaymentId, DbType.Int32);
-                parameters.Add("@BillingID", payment.BillingId, DbType.Int32);
-            parameters.Add("@AmountPaid", payment.AmountPaid, DbType.Decimal);
-            parameters.Add("@DatePaid", payment.DatePaid, DbType.DateTime);
+            const string sql = @"
+                UPDATE tbl_payment
+                SET billingid = @BillingId,
+                    amountpaid = @AmountPaid,
+                    datepaid = CASE WHEN @DatePaid > TIMESTAMP '1900-01-01' THEN @DatePaid ELSE datepaid END
+                WHERE paymentid = @PaymentId;";
 
-            return dbConnection.Execute(
-                "SP_UpdatePayment",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            return conn.Execute(sql, payment);
         }
 
-        /// <summary>
-        /// Delete payment using SP_DeletePayment
-        /// </summary>
         public int DeletePaymentSP(int id)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@PaymentID", id, DbType.Int32);
-
-            return dbConnection.Execute(
-                "SP_DeletePayment",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            const string sql = "DELETE FROM tbl_payment WHERE paymentid = @PaymentId;";
+            using var conn = CreateConnection();
+            return conn.Execute(sql, new { PaymentId = id });
         }
 
-        /// <summary>
-        /// Get total payment collections using SP_GetTotalPaymentCollections
-        /// </summary>
         public dynamic GetTotalPaymentCollections(DateTime startDate, DateTime endDate)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@StartDate", startDate, DbType.DateTime);
-            parameters.Add("@EndDate", endDate, DbType.DateTime);
-
-            return dbConnection.QuerySingleOrDefault<dynamic>(
-                "SP_GetTotalPaymentCollections",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            return _reportRepository.GetTotalPaymentCollections(startDate, endDate);
         }
 
         public bool UpdatePayment(PaymentModel payment)
         {
-            return Update(payment);
+            return UpdatePaymentSP(payment) == 1;
         }
 
-        /// <summary>
-        /// Get all payments for a specific concessioner by joining tbl_Payment with tbl_Billing
-        /// </summary>
         public IEnumerable<PaymentModel> GetPaymentsByConcessionerId(int concessionerId)
         {
-            var sql = @"SELECT p.PaymentID as PaymentId, p.BillingID as BillingId, p.AmountPaid, p.DatePaid, 
-                               per.PeriodStart, per.PeriodEnd, b.BillAmount, b.Penalty
-                        FROM tbl_Payment p
-                        INNER JOIN tbl_Billing b ON p.BillingID = b.BillingID
-                        INNER JOIN tbl_Period per ON b.PeriodID = per.PeriodID
-                        WHERE b.ConcessionerID = @ConcessionerID
-                        ORDER BY p.DatePaid DESC";
+            const string sql = @"
+                SELECT
+                    p.paymentid AS PaymentId,
+                    p.billingid AS BillingId,
+                    p.amountpaid AS AmountPaid,
+                    p.datepaid AS DatePaid,
+                    per.periodstart AS PeriodStart,
+                    per.periodend AS PeriodEnd,
+                    b.billamount AS BillAmount,
+                    COALESCE(b.penalty, 0.00) AS Penalty
+                FROM tbl_payment p
+                INNER JOIN tbl_billing b ON p.billingid = b.billingid
+                INNER JOIN tbl_period per ON b.periodid = per.periodid
+                WHERE b.concessionerid = @ConcessionerId
+                ORDER BY p.datepaid DESC;";
 
-            var parameters = new DynamicParameters();
-            parameters.Add("@ConcessionerID", concessionerId, DbType.Int32);
-
-            return dbConnection.Query<PaymentModel>(sql, parameters);
+            using var conn = CreateConnection();
+            return conn.Query<PaymentModel>(sql, new { ConcessionerId = concessionerId });
         }
-        /// <summary>
-        /// Distribute payment across unpaid billings (arrears-first) using SP_DistributePayment
-        /// </summary>
+
         public IEnumerable<dynamic> DistributePayment(int concessionerId, decimal amountPaid, int currentBillingId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@ConcessionerID", concessionerId, DbType.Int32);
-            parameters.Add("@TotalAmountPaid", amountPaid, DbType.Decimal);
-            parameters.Add("@CurrentBillingID", currentBillingId, DbType.Int32);
+            if (amountPaid <= 0)
+            {
+                throw new InvalidOperationException("Amount paid must be greater than zero.");
+            }
 
-            return dbConnection.Query<dynamic>(
-                "SP_DistributePayment",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                const string unpaidSql = @"
+                    SELECT
+                        b.billingid AS BillingId,
+                        (b.billamount + COALESCE(b.penalty, 0.00)) AS BillTotal,
+                        COALESCE(pt.totalpaid, 0.00) AS ExistingPaid,
+                        (b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(pt.totalpaid, 0.00)) AS Outstanding
+                    FROM tbl_billing b
+                    INNER JOIN tbl_period p ON b.periodid = p.periodid
+                    LEFT JOIN (
+                        SELECT billingid, SUM(amountpaid) AS totalpaid
+                        FROM tbl_payment
+                        GROUP BY billingid
+                    ) pt ON pt.billingid = b.billingid
+                    WHERE b.concessionerid = @ConcessionerId
+                      AND b.billstatus IN ('Unpaid', 'Overdue', 'Partial')
+                      AND (b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(pt.totalpaid, 0.00)) > 0
+                    ORDER BY b.billingid ASC;";
+
+                var unpaidRows = conn.Query<UnpaidBillingRow>(
+                    unpaidSql,
+                    new { ConcessionerId = concessionerId },
+                    transaction: tx).ToList();
+
+                decimal totalOutstanding = unpaidRows.Sum(r => r.Outstanding);
+                if (amountPaid > totalOutstanding)
+                {
+                    throw new InvalidOperationException(
+                        $"Amount paid ({amountPaid}) exceeds total outstanding ({totalOutstanding}).");
+                }
+
+                decimal remaining = amountPaid;
+                foreach (var row in unpaidRows)
+                {
+                    if (remaining <= 0) break;
+
+                    decimal apply = Math.Min(remaining, row.Outstanding);
+                    if (apply <= 0) continue;
+
+                    var existingPaymentIds = conn.Query<int>(
+                        "SELECT paymentid FROM tbl_payment WHERE billingid = @BillingId ORDER BY paymentid ASC;",
+                        new { row.BillingId },
+                        transaction: tx).ToList();
+
+                    if (existingPaymentIds.Count == 1)
+                    {
+                        conn.Execute(
+                            @"UPDATE tbl_payment
+                              SET amountpaid = @NewAmountPaid,
+                                  datepaid = NOW()
+                              WHERE paymentid = @PaymentId;",
+                            new
+                            {
+                                NewAmountPaid = row.ExistingPaid + apply,
+                                PaymentId = existingPaymentIds[0]
+                            },
+                            transaction: tx);
+                    }
+                    else
+                    {
+                        conn.Execute(
+                            @"INSERT INTO tbl_payment (billingid, amountpaid, datepaid)
+                              VALUES (@BillingId, @AmountPaid, NOW());",
+                            new
+                            {
+                                row.BillingId,
+                                AmountPaid = apply
+                            },
+                            transaction: tx);
+                    }
+
+                    string newStatus = (row.ExistingPaid + apply >= row.BillTotal) ? "Paid" : "Unpaid";
+                    conn.Execute(
+                        "UPDATE tbl_billing SET billstatus = @BillStatus WHERE billingid = @BillingId;",
+                        new { BillStatus = newStatus, row.BillingId },
+                        transaction: tx);
+
+                    remaining -= apply;
+                }
+
+                tx.Commit();
+
+                return QueryConcessionerPaymentsDynamic(conn, concessionerId);
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
         }
 
-        /// <summary>
-        /// Reverse all payment distributions for a concessioner using SP_ReverseDistribution
-        /// </summary>
         public IEnumerable<dynamic> ReverseDistribution(int concessionerId)
         {
-            var parameters = new DynamicParameters();
-            parameters.Add("@ConcessionerID", concessionerId, DbType.Int32);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                conn.Execute(
+                    @"UPDATE tbl_payment p
+                      SET amountpaid = 0.00,
+                          datepaid = NOW()
+                      FROM tbl_billing b
+                      WHERE p.billingid = b.billingid
+                        AND b.concessionerid = @ConcessionerId;",
+                    new { ConcessionerId = concessionerId },
+                    transaction: tx);
 
-            return dbConnection.Query<dynamic>(
-                "SP_ReverseDistribution",
-                parameters,
-                commandType: CommandType.StoredProcedure);
+                conn.Execute(
+                    @"UPDATE tbl_billing
+                      SET billstatus = 'Unpaid'
+                      WHERE concessionerid = @ConcessionerId
+                        AND billstatus IN ('Paid', 'Partial');",
+                    new { ConcessionerId = concessionerId },
+                    transaction: tx);
+
+                tx.Commit();
+
+                return QueryConcessionerPaymentsDynamic(conn, concessionerId);
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
+        }
+
+        private static IEnumerable<dynamic> QueryConcessionerPaymentsDynamic(NpgsqlConnection conn, int concessionerId)
+        {
+            const string sql = @"
+                SELECT
+                    p.paymentid AS ""PaymentID"",
+                    p.billingid AS ""BillingID"",
+                    p.amountpaid AS ""AmountPaid"",
+                    p.datepaid AS ""DatePaid"",
+                    b.billamount AS ""BillAmount"",
+                    COALESCE(b.penalty, 0.00) AS ""Penalty"",
+                    b.billstatus AS ""BillStatus"",
+                    per.periodstart AS ""PeriodStart"",
+                    per.periodend AS ""PeriodEnd""
+                FROM tbl_payment p
+                INNER JOIN tbl_billing b ON p.billingid = b.billingid
+                INNER JOIN tbl_period per ON b.periodid = per.periodid
+                WHERE b.concessionerid = @ConcessionerId
+                ORDER BY per.periodend ASC;";
+
+            return conn.Query<dynamic>(sql, new { ConcessionerId = concessionerId });
         }
     }
 }
