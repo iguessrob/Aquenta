@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using AquentaAPI.Services;
 using AquentaLibrary.Models;
 using AquentaLibrary.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -12,14 +13,22 @@ namespace AquentaAPI.Controllers
     public class LandingPageController : Controller
     {
         private readonly LandingPageServices _services = new LandingPageServices();
+        private readonly ReferenceCache _cache;
+
+        public LandingPageController(ReferenceCache cache)
+        {
+            _cache = cache;
+        }
 
         [HttpGet("home")]
         public ActionResult GetHome()
         {
-            var settings = _services.GetSettings();
-            var faqs = _services.GetFaqs();
+            var home = _cache.GetOrCreateLandingPageHome(() =>
+                new ReferenceCache.LandingPageHomeResponse(
+                    _services.GetSettings(),
+                    (_services.GetFaqs() ?? Enumerable.Empty<LandingPageFaqModel>()).ToList().AsReadOnly()));
 
-            return Ok(new { settings, faqs });
+            return Ok(home);
         }
 
         [HttpPut("home")]
@@ -44,6 +53,7 @@ namespace AquentaAPI.Controllers
             var sanitizedFaqs = SanitizeFaqs(payload.faqs ?? new List<LandingPageFaqModel>());
 
             var ok = _services.SaveLandingPage(sanitizedSettings, sanitizedFaqs);
+            _cache.InvalidateLandingPageHome();
             if (!ok) return StatusCode(500, "Failed to save landing page settings.");
             return Ok(new { message = "Saved" });
         }

@@ -1,3 +1,4 @@
+using AquentaAPI.Services;
 using AquentaLibrary.Models;
 using AquentaLibrary.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,12 @@ namespace AquentaAPI.Controllers
     public class TariffsController : Controller
     {
         private readonly TariffsServices tariffsServices = new TariffsServices();
+        private readonly ReferenceCache _cache;
+
+        public TariffsController(ReferenceCache cache)
+        {
+            _cache = cache;
+        }
 
         [HttpPost]
         public ActionResult<bool> AddTariffs([FromBody] TariffsModel tariffs)
@@ -21,6 +28,7 @@ namespace AquentaAPI.Controllers
             try
             {
                 var result = tariffsServices.Add(tariffs);
+                if (result) _cache.InvalidateTariffs();
                 return Ok(result);
             }
             catch (InvalidOperationException ex)
@@ -44,6 +52,7 @@ namespace AquentaAPI.Controllers
             try
             {
                 var result = tariffsServices.Update(tariffs);
+                if (result) _cache.InvalidateTariffs();
                 return Ok(result);
             }
             catch (InvalidOperationException ex)
@@ -62,7 +71,7 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            var tariffs = tariffsServices.GetAll();
+            var tariffs = _cache.GetOrCreateTariffs(() => tariffsServices.GetAll());
             return Ok(tariffs);
         }
 
@@ -72,7 +81,7 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            var tariffs = tariffsServices.GetActiveTariffRates();
+            var tariffs = _cache.GetOrCreateActiveTariffs(() => tariffsServices.GetActiveTariffRates());
             return Ok(tariffs);
         }
 
@@ -113,7 +122,9 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            return Ok(tariffsServices.Delete(id));
+            var result = tariffsServices.Delete(id);
+            if (result) _cache.InvalidateTariffs();
+            return Ok(result);
         }
     }
 }

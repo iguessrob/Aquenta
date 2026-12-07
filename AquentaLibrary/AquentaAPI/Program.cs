@@ -57,19 +57,41 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<AquentaAPI.Services.ReferenceCache>();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
 builder.Services.AddScoped<EmailService>();
 
-builder.Services.AddHttpClient("KeepAliveClient");
-builder.Services.AddHostedService<AquentaAPI.Services.KeepAliveService>();
+if (string.Equals(Environment.GetEnvironmentVariable("ENABLE_KEEPALIVE")?.Trim(), "true", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient("KeepAliveClient");
+    builder.Services.AddHostedService<AquentaAPI.Services.KeepAliveService>();
+}
 
 var app = builder.Build();
 
 // SECURITY: Add cache control and hardening headers
 app.Use(async (context, next) =>
 {
-    context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, proxy-revalidate";
-    context.Response.Headers["Pragma"] = "no-cache";
-    context.Response.Headers["Expires"] = "0";
+    var path = context.Request.Path.Value ?? string.Empty;
+    var isPublicLandingHomeGet =
+        HttpMethods.IsGet(context.Request.Method) &&
+        string.Equals(path.TrimEnd('/'), "/api/landingpage/home", StringComparison.OrdinalIgnoreCase);
+
+    if (isPublicLandingHomeGet)
+    {
+        context.Response.Headers["Cache-Control"] = "public, max-age=300, stale-while-revalidate=600";
+    }
+    else
+    {
+        context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, proxy-revalidate";
+        context.Response.Headers["Pragma"] = "no-cache";
+        context.Response.Headers["Expires"] = "0";
+    }
+
     context.Response.Headers["X-Frame-Options"] = "DENY";
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     context.Response.Headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload";
@@ -112,6 +134,7 @@ app.Use(async (context, next) =>
         path.StartsWith("/api/contact", StringComparison.OrdinalIgnoreCase) ||
         (path.StartsWith("/api/landingpage/home", StringComparison.OrdinalIgnoreCase) && method == "GET") ||
         path.StartsWith("/health", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("/api/health", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase);
 
     if (isPublicEndpoint)
@@ -154,6 +177,7 @@ else
     app.UseExceptionHandler("/error");
 }
 
+app.UseResponseCompression();
 app.UseRouting();
 app.UseAuthorization();
 

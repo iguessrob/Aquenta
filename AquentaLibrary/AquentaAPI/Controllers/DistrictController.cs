@@ -1,3 +1,4 @@
+using AquentaAPI.Services;
 using AquentaLibrary.Models;
 using AquentaLibrary.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -8,14 +9,22 @@ namespace AquentaAPI.Controllers
     [ApiController]
     public class DistrictController : Controller
     {
-        DistrictServices districtServices = new DistrictServices();
+        private readonly DistrictServices districtServices = new DistrictServices();
+        private readonly ReferenceCache _cache;
+
+        public DistrictController(ReferenceCache cache)
+        {
+            _cache = cache;
+        }
 
         [HttpPost]
         public ActionResult<bool> AddDistrict(DistrictModel district)
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(districtServices.Add(district));
+            var result = districtServices.Add(district);
+            if (result) _cache.InvalidateDistricts();
+            return Ok(result);
         }
 
         [HttpPut]
@@ -23,7 +32,9 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(districtServices.Update(district));
+            var result = districtServices.Update(district);
+            if (result) _cache.InvalidateDistricts();
+            return Ok(result);
         }
 
         [HttpGet]
@@ -32,7 +43,7 @@ namespace AquentaAPI.Controllers
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
-            var district = districtServices.GetAll();
+            var district = _cache.GetOrCreateDistricts(() => districtServices.GetAll());
             return Ok(district);
         }
 
@@ -52,7 +63,9 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(districtServices.Delete(id));
+            var result = districtServices.Delete(id);
+            if (result) _cache.InvalidateDistricts();
+            return Ok(result);
         }
     }
 }
