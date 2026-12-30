@@ -176,95 +176,40 @@ function getLatestPeriodId(periodList, billingList) {
   return latestPeriodId;
 }
 
-function computeLatestConcessionerCardMetrics(billingList, paymentList, periodList, concessionerList) {
+// Everything customers still owe, and how much of it is from the latest billing month
+function computePendingCollections(billingList, paymentList, periodList, concessionerList) {
   const latestPeriodId = getLatestPeriodId(periodList, billingList);
-  if (latestPeriodId <= 0) {
-    return {
-      pendingCollections: 0,
-      waterConsumed: 0,
-      motherMeterConsumed: 0,
-    };
-  }
-
-  // The /Concessioner API (SP_GetAllConcessioner) already filters IsDeleted=0,
-  // so we build a whitelist of active concessioner IDs and only process those billings.
-  const activeConcessionerIds = new Set(
+  const customerIds = new Set(
     (concessionerList || [])
+      .filter((c) => !isMotherMeterConcessioner(c))
       .map((c) => toNumber(c.concessionerId ?? c.ConcessionerID ?? c.ConcessionerId))
-      .filter((id) => id > 0)
-  );
-
-  const motherConcessionerIds = new Set(
-    (concessionerList || [])
-      .filter((c) => isMotherMeterConcessioner(c))
-      .map((c) => toNumber(c.concessionerId ?? c.ConcessionerID ?? c.ConcessionerId))
-      .filter((id) => id > 0)
-  );
-
-  const allLatestBills = (billingList || []).filter((bill) => {
-    const periodId = toNumber(bill.periodId ?? bill.PeriodID ?? bill.PeriodId);
-    if (periodId !== latestPeriodId) return false;
-    // Only include billing records for active (non-deleted) concessioners
-    const cid = toNumber(bill.concessionerId ?? bill.ConcessionerID ?? bill.ConcessionerId);
-    return activeConcessionerIds.size === 0 || activeConcessionerIds.has(cid);
-  });
-
-  const latestBillIdSet = new Set(
-    allLatestBills
-      .filter(bill => {
-        const cid = toNumber(bill.concessionerId ?? bill.ConcessionerID ?? bill.ConcessionerId);
-        return !motherConcessionerIds.has(cid);
-      })
-      .map((bill) => toNumber(bill.billingId ?? bill.BillingID ?? bill.BillingId))
-      .filter((id) => id > 0)
   );
 
   const paidByBillingId = new Map();
   (paymentList || []).forEach((payment) => {
     const billingId = toNumber(payment.billingId ?? payment.BillingID ?? payment.BillingId);
-    if (!latestBillIdSet.has(billingId)) return;
-
     const amountPaid = toNumber(payment.amountPaid ?? payment.AmountPaid);
     paidByBillingId.set(billingId, (paidByBillingId.get(billingId) || 0) + amountPaid);
   });
 
-  let pendingCollections = 0;
-  let waterConsumed = 0;
-  let motherMeterConsumed = 0;
+  let total = 0;
+  let latestMonth = 0;
+  (billingList || []).forEach((bill) => {
+    const customerId = toNumber(bill.concessionerId ?? bill.concessionerID ?? bill.ConcessionerID ?? bill.ConcessionerId);
+    if (!customerIds.has(customerId)) return;
 
-  allLatestBills.forEach((bill) => {
     const billingId = toNumber(bill.billingId ?? bill.BillingID ?? bill.BillingId);
-    const concessionerId = toNumber(bill.concessionerId ?? bill.ConcessionerID ?? bill.ConcessionerId);
-    const isMother = motherConcessionerIds.has(concessionerId);
+    const billed = toNumber(bill.billAmount ?? bill.BillAmount) + toNumber(bill.penalty ?? bill.Penalty);
+    const remaining = Math.max(0, billed - (paidByBillingId.get(billingId) || 0));
 
-    const prevReading = toNumber(bill.prevReading ?? bill.PrevReading);
-    const currentReading = toNumber(bill.currentReading ?? bill.CurrentReading);
-    const consumption = Math.max(0, currentReading - prevReading);
-
-    if (isMother) {
-      motherMeterConsumed += consumption;
-    } else {
-      waterConsumed += consumption;
-
-      const billAmount = toNumber(bill.billAmount ?? bill.BillAmount);
-      const penalty = toNumber(bill.penalty ?? bill.Penalty);
-      const paidAmount = toNumber(paidByBillingId.get(billingId) || 0);
-      const remaining = (billAmount + penalty) - paidAmount;
-
-      if (remaining > 0) {
-        pendingCollections += remaining;
-      }
-    }
+    total += remaining;
+    if (toNumber(bill.periodId ?? bill.PeriodID ?? bill.PeriodId) === latestPeriodId) latestMonth += remaining;
   });
 
-  return {
-    pendingCollections,
-    waterConsumed,
-    motherMeterConsumed,
-  };
+  return { total, latestMonth };
 }
 
-function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear, concessionerList) {
+function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear) {
   const billingList = Array.isArray(billings) ? billings : [];
   const paymentList = Array.isArray(payments) ? payments : [];
   const periodList = Array.isArray(periods) ? periods : [];
@@ -272,21 +217,8 @@ function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear
     periodList.map((period) => [toNumber(period.periodId ?? period.PeriodID ?? period.PeriodId), period])
   );
 
-  // The /Concessioner API already filters IsDeleted=0, so the returned list
-  // is a whitelist of active concessioner IDs. Only process billing records in this whitelist.
-  const activeConcessionerIds = new Set(
-    (Array.isArray(concessionerList) ? concessionerList : [])
-      .map((c) => toNumber(c.concessionerId ?? c.ConcessionerID ?? c.ConcessionerId))
-      .filter((id) => id > 0)
-  );
-
-  // Filter out billing records not belonging to any active concessioner
-  const activeBillingList = activeConcessionerIds.size > 0
-    ? billingList.filter((bill) => {
-        const cid = toNumber(bill.concessionerId ?? bill.ConcessionerID ?? bill.ConcessionerId);
-        return activeConcessionerIds.has(cid);
-      })
-    : billingList;
+  // Bills of deleted customers stay in, so past months never change
+  const activeBillingList = billingList;
 
   const monthlyDataForSelectedYear = MONTH_NAMES.map((monthName) => ({
     month: monthName,
@@ -411,7 +343,6 @@ async function loadDashboardData() {
 
   const [
     activeMembersCount,
-    latestMonthPendingCollectionsRaw,
     latestMonthWaterConsumed,
     billings,
     payments,
@@ -419,7 +350,6 @@ async function loadDashboardData() {
     concessioners,
   ] = await Promise.all([
     safeGetActiveMembersCount(),
-    safeApiGet('/Report/latest-month-pending-collections', null),
     safeApiGet('/Billing/water-consumption/latest-month', 0),
     safeApiGet('/Billing', []),
     safeApiGet('/Payment', []),
@@ -481,22 +411,16 @@ async function loadDashboardData() {
     }
   }
 
-  const fallbackMetrics = buildFallbackDashboardMetrics(billings, payments, periods, currentYear, concessioners);
-  const cardMetrics = computeLatestConcessionerCardMetrics(
+  const fallbackMetrics = buildFallbackDashboardMetrics(billings, payments, periods, currentYear);
+  const pending = computePendingCollections(
     billingList,
     Array.isArray(payments) ? payments : [],
     periodList,
     Array.isArray(concessioners) ? concessioners : []
   );
-
-  const latestMonthPendingCollections = cardMetrics.pendingCollections > 0
-    ? cardMetrics.pendingCollections
-    : (latestMonthPendingCollectionsRaw === null
-      ? fallbackMetrics.latestMonthPendingCollections
-      : toNumber(latestMonthPendingCollectionsRaw));
-  const latestMonthWaterConsumedConcessioners = cardMetrics.waterConsumed > 0
-    ? cardMetrics.waterConsumed
-    : toNumber(latestMonthWaterConsumed);
+  const latestMonthLabel = latestBillingDate
+    ? latestBillingDate.toLocaleString('en-US', { month: 'long', year: 'numeric' })
+    : '';
 
   // Total Active Concessioners: compute locally excluding mother meter concessioners to ensure accuracy
   const activeMembersElement = document.querySelector('.summary-card:nth-of-type(1) .card-value');
@@ -514,11 +438,14 @@ async function loadDashboardData() {
     if (activeMembersElement) activeMembersElement.textContent = activeMembersCount.toLocaleString();
   }
 
-  // Pending Collections: prefer locally computed value which excludes mother meters
+  // Pending Collections: everything still owed, from all months
   const pendingCollectionsElement = document.querySelector('.summary-card:nth-of-type(2) .card-value');
-  const pendingCollections = toNumber(cardMetrics.pendingCollections ?? latestMonthPendingCollections);
   if (pendingCollectionsElement) {
-    pendingCollectionsElement.textContent = `₱${pendingCollections.toLocaleString()}`;
+    pendingCollectionsElement.textContent = `₱${pending.total.toLocaleString()}`;
+  }
+  const pendingCollectionsNote = document.getElementById('pendingCollectionsNote');
+  if (pendingCollectionsNote) {
+    pendingCollectionsNote.textContent = latestMonthLabel ? `₱${pending.latestMonth.toLocaleString()} from ${latestMonthLabel}` : '';
   }
 
   monthlyData = fallbackMetrics.monthlyDataForSelectedYear;
@@ -527,12 +454,23 @@ async function loadDashboardData() {
 
   const waterConsumedElement = document.querySelector('.summary-card:nth-of-type(3) .card-value');
   if (waterConsumedElement) {
-    waterConsumedElement.textContent = `${toNumber(latestMonthWaterConsumedConcessioners).toLocaleString()} m³`;
+    // Same figure as the Water Distribution panel, so the two always agree
+    const waterConsumed = latestMonthWaterData?.concessionerConsumption ?? latestMonthWaterData?.ConcessionerConsumption ?? latestMonthWaterConsumed;
+    waterConsumedElement.textContent = `${toNumber(waterConsumed).toLocaleString()} m³`;
+  }
+  const waterConsumedNote = document.getElementById('waterConsumedNote');
+  if (waterConsumedNote) {
+    waterConsumedNote.textContent = latestMonthLabel;
   }
 
   const totalAnnualElement = document.getElementById('totalAnnual');
   if (totalAnnualElement) {
     totalAnnualElement.textContent = `₱${toNumber(fallbackMetrics.totalAnnualAccountReceivableForSelectedYear).toLocaleString()}`;
+  }
+
+  const totalAnnualYearElement = document.getElementById('totalAnnualYear');
+  if (totalAnnualYearElement) {
+    totalAnnualYearElement.textContent = String(currentYear);
   }
 
   // Extract unified water distribution data from the monthly report (using report-page calculation logic)
@@ -543,19 +481,22 @@ async function loadDashboardData() {
   // Calculate percentages based on mother meter
   let concessionerPercent = 0;
   let unaccountedPercent = 0;
-  if (motherMeterConsumption > 0) {
-    concessionerPercent = clampPercent(Math.round((concessionerConsumption * 100 / motherMeterConsumption) * 10) / 10);
+  // Percentages are shares of the mother meter, so they need its reading
+  const hasMotherReading = motherMeterConsumption > 0;
+  const isMotherTooLow = hasMotherReading && unaccountedWater < 0;
+  if (hasMotherReading) {
+    concessionerPercent = Math.round((concessionerConsumption * 100 / motherMeterConsumption) * 10) / 10;
     unaccountedPercent = clampPercent(Math.round((unaccountedWater * 100 / motherMeterConsumption) * 10) / 10);
   }
 
   const motherMeterValueEl = document.getElementById('motherMeterValue');
   if (motherMeterValueEl) {
-    motherMeterValueEl.textContent = `${motherMeterConsumption.toLocaleString()} m³`;
+    motherMeterValueEl.textContent = hasMotherReading ? `${motherMeterConsumption.toLocaleString()} m³` : 'No reading yet';
   }
 
   const concessionerSegmentEl = document.getElementById('concessionerSegment');
   if (concessionerSegmentEl) {
-    concessionerSegmentEl.style.width = `${concessionerPercent}%`;
+    concessionerSegmentEl.style.width = `${clampPercent(concessionerPercent)}%`;
   }
 
   const unaccountedSegmentEl = document.getElementById('unaccountedSegment');
@@ -565,22 +506,34 @@ async function loadDashboardData() {
 
   const concessionerSegmentLabelEl = document.getElementById('concessionerSegmentLabel');
   if (concessionerSegmentLabelEl) {
-    concessionerSegmentLabelEl.textContent = `${concessionerPercent.toFixed(1)}%`;
+    concessionerSegmentLabelEl.textContent = concessionerPercent > 0 ? `${concessionerPercent.toFixed(1)}%` : '';
   }
 
   const unaccountedSegmentLabelEl = document.getElementById('unaccountedSegmentLabel');
   if (unaccountedSegmentLabelEl) {
-    unaccountedSegmentLabelEl.textContent = `${unaccountedPercent.toFixed(1)}%`;
+    unaccountedSegmentLabelEl.textContent = unaccountedPercent > 0 ? `${unaccountedPercent.toFixed(1)}%` : '';
   }
 
   const concessionerLegendValueEl = document.getElementById('concessionerLegendValue');
   if (concessionerLegendValueEl) {
-    concessionerLegendValueEl.textContent = `${concessionerConsumption.toLocaleString()} m³ (${concessionerPercent.toFixed(1)}%)`;
+    concessionerLegendValueEl.textContent = `${concessionerConsumption.toLocaleString()} m³ (${hasMotherReading ? concessionerPercent.toFixed(1) : '--'}%)`;
   }
 
   const unaccountedLegendValueEl = document.getElementById('unaccountedLegendValue');
   if (unaccountedLegendValueEl) {
-    unaccountedLegendValueEl.textContent = `${unaccountedWater.toLocaleString()} m³ (${unaccountedPercent.toFixed(1)}%)`;
+    unaccountedLegendValueEl.textContent = hasMotherReading ? `${Math.max(0, unaccountedWater).toLocaleString()} m³ (${unaccountedPercent.toFixed(1)}%)` : '-- (--%)';
+  }
+
+  const distributionWarningEl = document.getElementById('distributionWarning');
+  if (distributionWarningEl) {
+    let warning = '';
+    if (latestMonthLabel && !hasMotherReading) {
+      warning = `No mother meter reading for ${latestMonthLabel} yet.`;
+    } else if (isMotherTooLow) {
+      warning = `Customers used ${Math.abs(unaccountedWater).toLocaleString()} m³ more than the mother meter shows. Please check the readings for ${latestMonthLabel}.`;
+    }
+    distributionWarningEl.textContent = warning;
+    distributionWarningEl.hidden = !warning;
   }
 
   // Update distribution date based on the latest period end (using PeriodEnd as month basis)
@@ -1294,6 +1247,7 @@ enableChartScrollDrag();
 // Export modal functionality
 exportBtn.addEventListener('click', () => {
   exportModal.classList.add('active');
+  updateExportPreview();
 });
 
 
@@ -1322,221 +1276,240 @@ quarterOptions.forEach(option => {
     quarterOptions.forEach(opt => opt.classList.remove('selected'));
     option.classList.add('selected');
     option.querySelector('input[type="radio"]').checked = true;
+    if (getSelectedExportQuarter() !== exportPreview?.quarter) updateExportPreview();
   });
 });
 
 
-// Download PNG functionality
-downloadPNG.addEventListener('click', async () => {
-  const selectedQuarter = parseInt(document.querySelector('input[name="quarter"]:checked').value);
- 
-  // Disable button during export
-  downloadPNG.disabled = true;
-  downloadPNG.textContent = 'Downloading...';
- 
+// The image on screen in the export window; Download saves this same image
+let exportPreview = null;
+
+function getSelectedExportQuarter() {
+  return parseInt(document.querySelector('input[name="quarter"]:checked').value);
+}
+
+function updateExportPreview() {
+  const image = document.getElementById('exportPreviewImage');
+  const note = document.getElementById('exportPreviewNote');
+  const quarter = getSelectedExportQuarter();
+
   try {
-    // Determine which months to show based on quarter
-    const quarterMonths = {
-      1: [0, 1, 2],    // Jan-Mar
-      2: [3, 4, 5],    // Apr-Jun
-      3: [6, 7, 8],    // Jul-Sep
-      4: [9, 10, 11]   // Oct-Dec
-    };
-   
-    const monthIndices = quarterMonths[selectedQuarter];
-    const quarterData = monthIndices.map(i => monthlyData[i]);
-    const quarterLabels = quarterData.map(d => d.month);
-    const receivableData = quarterData.map(d => d.totalAccountReceivable);
-    const collectionData = quarterData.map(d => d.collection);
-    const balanceData = quarterData.map(d => d.balance);
-   
-    // Create a temporary canvas
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = 1200;
-    tempCanvas.height = 700;
-    const tempCtx = tempCanvas.getContext('2d');
-   
-    // Create white background plugin for export
-    const whiteBgPlugin = {
-      id: 'whiteBgPlugin',
-      beforeDraw: (chart) => {
-        const ctx = chart.ctx;
-        ctx.save();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, chart.width, chart.height);
-        ctx.restore();
-      }
-    };
-   
-    // Create temporary chart with quarter data
-    const tempChart = new Chart(tempCtx, {
-      type: 'bar',
-      plugins: [ChartDataLabels, whiteBgPlugin],
-      data: {
-        labels: quarterLabels,
-        datasets: [
-          {
-            label: 'Total Account Receivable',
-            data: receivableData,
-            backgroundColor: '#1e72d3ff',
-            borderRadius: 4,
-          },
-          {
-            label: 'Collection',
-            data: collectionData,
-            backgroundColor: '#3b82f6',
-            borderRadius: 4,
-          },
-          {
-            label: 'Balance',
-            data: balanceData,
-            backgroundColor: '#93c5fd',
-            borderRadius: 4,
-          },
-        ],
-      },
-      options: {
-        responsive: false,
-        animation: false,
-        layout: {
-          padding: { top: 20, left: 20, right: 20, bottom: 20 }
-        },
-        datasets: {
-          bar: {
-            categoryPercentage: 0.55,
-            barPercentage: 0.80,
-            maxBarThickness: 80,
-          }
-        },
-        plugins: {
-          datalabels: {
-            color: '#08101fff',
-            font: {
-              size: 24,
-              weight: '500',
-              family: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-            },
-            anchor: 'start',
-            align: 'end',
-            offset: 4,
-            rotation: -90,
-            formatter: function(value, context) {
-              if (value === null || value === undefined) {
-                return '';
-              }
-              return value.toLocaleString();
-            },
-            display: function(context) {
-              const value = toNumber(context.dataset.data[context.dataIndex]);
-              return value > 0;
-            }
-          },
-          legend: {
-            display: true,
-            position: 'top',
-            align: 'center',
-            labels: {
-              color: '#374151',
-              font: {
-                size: 20,
-                family: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-              },
-              padding: 15,
-              usePointStyle: true,
-              pointStyle: 'rect',
-              boxWidth: 12,
-              boxHeight: 12,
-            }
-          },
-          title: {
-            display: true,
-            text: `Sales of Water - Q${selectedQuarter} ${currentYear}`,
-            color: '#111827',
-            font: {
-              size: 26,
-              weight: 'bold',
-              family: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-            },
-            padding: {
-              top: 15,
-              bottom: 25
-            }
-          },
-          tooltip: {
-            enabled: false
-          }
-        },
-        scales: {
-          x: {
-            grid: {
-              display: false,
-              drawBorder: true,
-              borderColor: '#d1d5db',
-              borderWidth: 2,
-            },
-            ticks: {
-              color: '#6b7280',
-              font: {
-                size: 20,
-              },
-            },
-          },
-          y: {
-            beginAtZero: true,
-            grid: {
-              color: '#e5e7eb',
-              drawBorder: false,
-              lineWidth: 1,
-            },
-            ticks: {
-              color: '#6b7280',
-              font: {
-                size: 20,
-              },
-              maxTicksLimit: 6,
-              callback: function(value) {
-                try {
-                  const v = Number(value);
-                  if (isNaN(v)) return value;
-                  if (Math.abs(v) >= 1000) {
-                    const scaled = v / 1000;
-                    const formatted = scaled % 1 === 0 ? scaled.toLocaleString() : scaled.toLocaleString(undefined, { maximumFractionDigits: 1 });
-                    return formatted + 'k';
-                  }
-                  return v.toString();
-                } catch (e) {
-                  return value;
-                }
-              }
-            }
-          },
-        },
-      },
-    });
-   
-    // Wait for chart to render
-    await new Promise(resolve => setTimeout(resolve, 500));
-   
-    // Get the chart as base64 image
-    const chartImage = tempChart.toBase64Image('image/png', 1);
-   
-    // Download the image
-    const link = document.createElement('a');
-    link.download = `collection-chart-Q${selectedQuarter}-${currentYear}.png`;
-    link.href = chartImage;
-    link.click();
-   
-    // Clean up
-    tempChart.destroy();
-    exportModal.classList.remove('active');
-   
+    const { src, hasData } = createQuarterChartImage(quarter);
+    exportPreview = { quarter, src, fileName: `collection-chart-Q${quarter}-${currentYear}.png` };
+    image.src = src;
+    image.alt = `Preview of the Q${quarter} ${currentYear} chart`;
+    image.hidden = false;
+    note.textContent = hasData ? '' : `No amounts recorded for Q${quarter} ${currentYear} yet.`;
   } catch (error) {
-    console.error('Failed to export chart:', error);
-    alert('Failed to export chart. Please try again.');
-  } finally {
-    downloadPNG.disabled = false;
-    downloadPNG.textContent = 'Download PNG';
+    console.error('Failed to preview chart:', error);
+    exportPreview = null;
+    image.hidden = true;
+    note.textContent = 'The preview could not be loaded. Please close this window and try again.';
   }
+
+  downloadPNG.disabled = !exportPreview;
+}
+
+
+// Draw the chart image for one quarter
+function createQuarterChartImage(selectedQuarter) {
+  // Determine which months to show based on quarter
+  const quarterMonths = {
+    1: [0, 1, 2],    // Jan-Mar
+    2: [3, 4, 5],    // Apr-Jun
+    3: [6, 7, 8],    // Jul-Sep
+    4: [9, 10, 11]   // Oct-Dec
+  };
+
+  const monthIndices = quarterMonths[selectedQuarter];
+  const quarterData = monthIndices.map(i => monthlyData[i]);
+  const quarterLabels = quarterData.map(d => d.month);
+  const receivableData = quarterData.map(d => d.totalAccountReceivable);
+  const collectionData = quarterData.map(d => d.collection);
+  const balanceData = quarterData.map(d => d.balance);
+
+  // Create a temporary canvas
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = 1200;
+  tempCanvas.height = 700;
+  const tempCtx = tempCanvas.getContext('2d');
+
+  // Create white background plugin for export
+  const whiteBgPlugin = {
+    id: 'whiteBgPlugin',
+    beforeDraw: (chart) => {
+      const ctx = chart.ctx;
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, chart.width, chart.height);
+      ctx.restore();
+    }
+  };
+
+  // Create temporary chart with quarter data
+  const tempChart = new Chart(tempCtx, {
+    type: 'bar',
+    plugins: [ChartDataLabels, whiteBgPlugin],
+    data: {
+      labels: quarterLabels,
+      datasets: [
+        {
+          label: 'Total Account Receivable',
+          data: receivableData,
+          backgroundColor: '#1e72d3ff',
+          borderRadius: 4,
+        },
+        {
+          label: 'Collection',
+          data: collectionData,
+          backgroundColor: '#3b82f6',
+          borderRadius: 4,
+        },
+        {
+          label: 'Balance',
+          data: balanceData,
+          backgroundColor: '#93c5fd',
+          borderRadius: 4,
+        },
+      ],
+    },
+    options: {
+      responsive: false,
+      animation: false,
+      layout: {
+        padding: { top: 20, left: 20, right: 20, bottom: 20 }
+      },
+      datasets: {
+        bar: {
+          categoryPercentage: 0.55,
+          barPercentage: 0.80,
+          maxBarThickness: 80,
+        }
+      },
+      plugins: {
+        datalabels: {
+          color: '#08101fff',
+          font: {
+            size: 24,
+            weight: '500',
+            family: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+          },
+          anchor: 'start',
+          align: 'end',
+          offset: 4,
+          rotation: -90,
+          formatter: function(value, context) {
+            if (value === null || value === undefined) {
+              return '';
+            }
+            return value.toLocaleString();
+          },
+          display: function(context) {
+            const value = toNumber(context.dataset.data[context.dataIndex]);
+            return value > 0;
+          }
+        },
+        legend: {
+          display: true,
+          position: 'top',
+          align: 'center',
+          labels: {
+            color: '#374151',
+            font: {
+              size: 20,
+              family: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+            },
+            padding: 15,
+            usePointStyle: true,
+            pointStyle: 'rect',
+            boxWidth: 12,
+            boxHeight: 12,
+          }
+        },
+        title: {
+          display: true,
+          text: `Sales of Water - Q${selectedQuarter} ${currentYear}`,
+          color: '#111827',
+          font: {
+            size: 26,
+            weight: 'bold',
+            family: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+          },
+          padding: {
+            top: 15,
+            bottom: 25
+          }
+        },
+        tooltip: {
+          enabled: false
+        }
+      },
+      scales: {
+        x: {
+          grid: {
+            display: false,
+            drawBorder: true,
+            borderColor: '#d1d5db',
+            borderWidth: 2,
+          },
+          ticks: {
+            color: '#6b7280',
+            font: {
+              size: 20,
+            },
+          },
+        },
+        y: {
+          beginAtZero: true,
+          grid: {
+            color: '#e5e7eb',
+            drawBorder: false,
+            lineWidth: 1,
+          },
+          ticks: {
+            color: '#6b7280',
+            font: {
+              size: 20,
+            },
+            maxTicksLimit: 6,
+            callback: function(value) {
+              try {
+                const v = Number(value);
+                if (isNaN(v)) return value;
+                if (Math.abs(v) >= 1000) {
+                  const scaled = v / 1000;
+                  const formatted = scaled % 1 === 0 ? scaled.toLocaleString() : scaled.toLocaleString(undefined, { maximumFractionDigits: 1 });
+                  return formatted + 'k';
+                }
+                return v.toString();
+              } catch (e) {
+                return value;
+              }
+            }
+          }
+        },
+      },
+    },
+  });
+
+  // Animation is off, so the chart is already drawn here
+  const src = tempChart.toBase64Image('image/png', 1);
+  tempChart.destroy();
+
+  const hasData = [...receivableData, ...collectionData, ...balanceData].some((value) => toNumber(value) > 0);
+  return { src, hasData };
+}
+
+
+// Download PNG functionality
+downloadPNG.addEventListener('click', () => {
+  if (!exportPreview) return;
+
+  const link = document.createElement('a');
+  link.download = exportPreview.fileName;
+  link.href = exportPreview.src;
+  link.click();
+  exportModal.classList.remove('active');
 });
 
 

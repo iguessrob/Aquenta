@@ -563,6 +563,13 @@ function setupFilters() {
   }
 }
 
+// Nothing else can be typed or clicked in the table until the save and reload finish
+function setPaymentTableLocked(isLocked) {
+  isSavingPayment = isLocked;
+  document.getElementById('paymentTableLoading')?.classList.toggle('active', isLocked);
+  document.getElementById('paymentTableWrap')?.toggleAttribute('inert', isLocked);
+}
+
 async function savePaymentRow(billingId) {
   const payment = getPaymentCacheEntry(billingId);
   if (!payment || isSavingPayment) return;
@@ -582,7 +589,7 @@ async function savePaymentRow(billingId) {
     return;
   }
 
-  isSavingPayment = true;
+  setPaymentTableLocked(true);
   try {
     const api = getApi();
 
@@ -602,7 +609,7 @@ async function savePaymentRow(billingId) {
     const errorMsg = error?.response?.message || error?.message || 'Failed to distribute payment.';
     showNotification(errorMsg, 'error');
   } finally {
-    isSavingPayment = false;
+    setPaymentTableLocked(false);
   }
 }
 
@@ -633,13 +640,12 @@ function setupRowActions() {
 
       renderRows();
 
-      requestAnimationFrame(() => {
-        const input = document.querySelector(`.payment-amount-input[data-billing-id="${billingId}"]`);
-        if (input) {
-          input.focus();
-          input.select();
-        }
-      });
+      // Focus right away, so the first digits typed are never lost
+      const input = document.querySelector(`.payment-amount-input[data-billing-id="${billingId}"]`);
+      if (input) {
+        input.focus();
+        input.select();
+      }
       return;
     }
 
@@ -660,6 +666,8 @@ function setupRowActions() {
         return;
       }
 
+      if (isSavingPayment) return;
+      setPaymentTableLocked(true);
       (async () => {
         try {
           const api = getApi();
@@ -672,6 +680,8 @@ function setupRowActions() {
           console.error(error);
           const errorMsg = error?.response?.message || error?.message || 'Failed to undo the payment.';
           showNotification(errorMsg, 'error');
+        } finally {
+          setPaymentTableLocked(false);
         }
       })();
     }

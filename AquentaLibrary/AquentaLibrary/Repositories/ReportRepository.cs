@@ -145,15 +145,13 @@ namespace AquentaLibrary.Repositories
                 SELECT COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00)
                 FROM tbl_billing b
                 INNER JOIN tbl_period p ON b.periodid = p.periodid
-                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
                 WHERE EXTRACT(YEAR FROM p.periodend) = (
                     SELECT EXTRACT(YEAR FROM p2.periodend)
                     FROM tbl_billing b2
                     INNER JOIN tbl_period p2 ON b2.periodid = p2.periodid
                     ORDER BY p2.periodend DESC
                     LIMIT 1
-                )
-                AND c.isdeleted = FALSE;";
+                );";
 
             using var conn = CreateConnection();
             return conn.QuerySingleOrDefault<decimal?>(sql) ?? 0m;
@@ -454,16 +452,16 @@ namespace AquentaLibrary.Repositories
                     SELECT
                         EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))::int AS monthindex,
                         COALESCE(SUM(CASE
-                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = UPPER(@MotherFirstName)
-                              OR UPPER(BTRIM(c.accountnumber)) = UPPER(@MotherAccountNumber)
-                              OR UPPER(BTRIM(c.meternumber)) = UPPER(@MotherMeterNumber)
+                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER'
+                              OR c.accountnumber ILIKE '%MOTHER%'
+                              OR c.meternumber ILIKE '%MOTHER%'
                             THEN (b.currentreading - b.prevreading)
                             ELSE 0
                         END), 0)::int AS mothermeterconsumption,
                         COALESCE(SUM(CASE
-                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = UPPER(@MotherFirstName)
-                              OR UPPER(BTRIM(c.accountnumber)) = UPPER(@MotherAccountNumber)
-                              OR UPPER(BTRIM(c.meternumber)) = UPPER(@MotherMeterNumber)
+                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER'
+                              OR c.accountnumber ILIKE '%MOTHER%'
+                              OR c.meternumber ILIKE '%MOTHER%'
                             THEN 0
                             ELSE (b.currentreading - b.prevreading)
                         END), 0)::int AS concessionerconsumption
@@ -472,8 +470,6 @@ namespace AquentaLibrary.Repositories
                     INNER JOIN tbl_user u ON u.userid = c.userid
                     INNER JOIN tbl_period p ON p.periodid = b.periodid
                     WHERE EXTRACT(YEAR FROM COALESCE(p.periodend, p.periodstart)) = @Year
-                      AND c.isdeleted = FALSE
-                      AND u.isdeleted = FALSE
                     GROUP BY EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))
                 )
                 SELECT
@@ -486,13 +482,7 @@ namespace AquentaLibrary.Repositories
                 ORDER BY m.monthindex;";
 
             using var conn = CreateConnection();
-            return conn.Query<dynamic>(sql, new
-            {
-                Year = year,
-                MotherFirstName = "MOTHER METER",
-                MotherAccountNumber = "ACC-MOTHER-0001",
-                MotherMeterNumber = "MTR-MOTHER-0001"
-            });
+            return conn.Query<dynamic>(sql, new { Year = year });
         }
 
         public dynamic GetLatestMonthWaterDistributionSummary()

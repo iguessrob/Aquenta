@@ -413,17 +413,15 @@ namespace AquentaLibrary.Repositories
                     return 0;
                 }
 
-                decimal balance = conn.ExecuteScalar<decimal>(
-                    @"SELECT COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00)
-                          - COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = b.billingid), 0.00), 0.00)), 0.00)
-                      FROM tbl_billing b
-                      WHERE b.concessionerid = @ConcessionerId;",
+                // Records with bills are kept: closed accounts are set to Inactive instead
+                bool hasBills = conn.ExecuteScalar<bool>(
+                    "SELECT EXISTS (SELECT 1 FROM tbl_billing WHERE concessionerid = @ConcessionerId);",
                     new { ConcessionerId = id },
                     transaction: tx);
-                if (balance > 0)
+                if (hasBills)
                 {
                     throw new InvalidOperationException(
-                        $"This concessioner still owes PHP {balance:N2}. Settle the balance first, or set the account to Inactive.");
+                        "This customer already has bills, so the record must be kept. Edit the customer and set the status to Inactive instead.");
                 }
 
                 // Close the login too, unless another account still uses it

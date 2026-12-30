@@ -38,6 +38,7 @@ SELECT
 FROM tbl_billing b
 INNER JOIN tbl_period per ON per.periodid = b.periodid;
 
+-- Bills of deleted customers stay in, so past months never change; isdeleted lets other views leave them out
 -- 3. Detailed billing & consumption dataset (includes Mother Meter for water-loss / total-consumption reports)
 CREATE OR REPLACE VIEW vw_advancedreport_billingconsumptiondetail AS
 SELECT
@@ -69,16 +70,15 @@ SELECT
     u.firstname,
     u.lastname,
     per.periodstart,
-    per.periodend
+    per.periodend,
+    c.isdeleted
 FROM tbl_billing b
 INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
 INNER JOIN tbl_user u ON c.userid = u.userid
 LEFT JOIN tbl_period per ON b.periodid = per.periodid
 LEFT JOIN tbl_district d ON c.districtid = d.districtid
 LEFT JOIN tbl_category cat ON c.categoryid = cat.categoryid
-LEFT JOIN tbl_membership m ON c.membershipid = m.membershipid
-WHERE c.isdeleted = FALSE
-  AND u.isdeleted = FALSE;
+LEFT JOIN tbl_membership m ON c.membershipid = m.membershipid;
 
 -- 4. Aggregated payment totals per billing
 CREATE OR REPLACE VIEW vw_advancedreport_billingpaymentsummary AS
@@ -198,6 +198,7 @@ FROM vw_advancedreport_billingconsumptiondetail d
 LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid
 LEFT JOIN vw_advancedreport_concessionerbillingsummary s ON d.concessionerid = s.concessionerid
 WHERE d.billstatus IN ('Unpaid', 'Overdue', 'Partial')
+  AND d.isdeleted = FALSE
   AND d.accountnumber NOT ILIKE '%MOTHER%'
   AND UPPER(BTRIM(COALESCE(d.firstname, ''))) <> 'MOTHER METER'
   AND (
@@ -234,8 +235,6 @@ INNER JOIN tbl_user u ON c.userid = u.userid
 LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON b.billingid = ps.billingid
 WHERE c.accountnumber NOT ILIKE '%MOTHER%'
   AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
-  AND c.isdeleted = FALSE
-  AND u.isdeleted = FALSE
 GROUP BY EXTRACT(YEAR FROM per.periodstart), EXTRACT(MONTH FROM per.periodstart);
 
 -- 10. Customer account base (excludes Mother Meter)
