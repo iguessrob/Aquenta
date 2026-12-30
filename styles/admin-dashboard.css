@@ -932,6 +932,56 @@ body {
 }
 
 
+/* Export window with image preview */
+#exportModal .modal-content {
+  max-width: 720px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+
+#exportModal .modal-header,
+#exportModal .modal-footer {
+  padding: 16px 24px;
+}
+
+#exportModal .modal-body {
+  padding: 16px 24px;
+  overflow-y: auto;
+}
+
+#exportModal .quarter-selection {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+#exportModal .quarter-option {
+  padding: 10px 12px;
+}
+
+.export-preview {
+  margin-top: 16px;
+}
+
+.export-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.export-preview img[hidden] {
+  display: none;
+}
+
+.export-preview-note {
+  margin-top: 8px;
+  font-size: 14px;
+  color: #4b5563;
+}
+
+
 /* Responsive Design */
 @media (min-width: 1024px) {
   .sidebar {
