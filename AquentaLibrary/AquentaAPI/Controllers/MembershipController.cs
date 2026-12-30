@@ -40,9 +40,7 @@ namespace AquentaAPI.Controllers
         [HttpGet]
         public ActionResult GetAllMembership()
         {
-            var role = HttpContext.Items["UserRole"]?.ToString();
-            if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-
+            // Names only: customers need them on their Account page
             var membership = _cache.GetOrCreateMemberships(() => membershipServices.GetAll());
             return Ok(membership);
         }

@@ -12,6 +12,7 @@ let districtCache = [];
 let filteredBilling = [];
 let currentBillingPage = 1;
 const savingRows = new Set();
+let isRenderingRows = false;
 let billingEditRowKey = null;
 
 const BILLING_PAGE_SIZE = 25;
@@ -52,6 +53,15 @@ function validatePresentReading(rowData, rawValue) {
     };
   }
 
+  if (rowData?.previous !== '' && reading < toNumber(rowData?.previous, 0)) {
+    return {
+      isValid: false,
+      reading: 0,
+      hasValue: true,
+      message: `Present reading is lower than the previous reading (${rowData.previous}). If the meter was replaced, change the previous reading first.`,
+    };
+  }
+
   return {
     isValid: true,
     reading,
@@ -60,12 +70,23 @@ function validatePresentReading(rowData, rawValue) {
   };
 }
 
+const BLANK_PREVIOUS_MESSAGE = 'Please enter the previous reading. For a new meter, enter 0.';
+
 function validateBillingReadingPair(previousValue, presentValue) {
   const previousRaw = String(previousValue ?? '').trim();
   const presentRaw = String(presentValue ?? '').trim();
 
   const hasPrevious = previousRaw !== '';
   const hasPresent = presentRaw !== '';
+
+  if (!hasPrevious) {
+    return {
+      isValid: false,
+      previous: '',
+      present: 0,
+      message: BLANK_PREVIOUS_MESSAGE,
+    };
+  }
 
   if (hasPrevious) {
     const previous = Number(previousRaw);
@@ -420,7 +441,7 @@ async function saveReadingFromInput(input) {
   }
 
   const normalizedInput = normalizeReadingValue(input.value);
-  const normalizedSaved = normalizeReadingValue(rowData.present > 0 ? rowData.present : '');
+  const normalizedSaved = normalizeReadingValue(rowData.present);
 
   if (normalizedInput === normalizedSaved) {
     if (rowData.isEditing) {
@@ -428,6 +449,11 @@ async function saveReadingFromInput(input) {
       rowData.draftPresent = '';
       renderBillingRows(filteredBilling);
     }
+    return;
+  }
+
+  if (rowData.previous === '') {
+    notifyBilling(BLANK_PREVIOUS_MESSAGE, 'error');
     return;
   }
 
@@ -442,6 +468,7 @@ async function saveReadingFromInput(input) {
     console.error(error);
     notifyBilling(error.message || 'Failed to save billing reading.', 'error');
   } finally {
+    input.disabled = false;
     savingRows.delete(rowKey);
   }
 }
@@ -737,17 +764,15 @@ function buildNormalizedRows() {
     );
     const isActive = !concessioner || connectionStatus === 'active';
 
-    const previousPeriodId = selectedOrder > 1
-      ? [...periodOrder.entries()].find(([, order]) => order === selectedOrder - 1)?.[0] || 0
-      : 0;
-
-    const previousBilling = previousPeriodId > 0
-      ? billings.find((billing) => toNumber(pick(billing, ['periodId', 'PeriodId', 'periodID', 'PeriodID'], 0), 0) === previousPeriodId)
-      : null;
+    // Nearest earlier bill, so a skipped month does not lose the last reading
+    const orderOf = (billing) => periodOrder.get(toNumber(pick(billing, ['periodId', 'PeriodId', 'periodID', 'PeriodID'], 0), 0)) || 0;
+    const previousBilling = billings
+      .filter((billing) => orderOf(billing) > 0 && orderOf(billing) < selectedOrder)
+      .sort((a, b) => orderOf(b) - orderOf(a))[0] || null;
 
     // Previous reading: prefer explicit saved prevReading on selected billing.
-    // If none, prefer the direct prior period's currentReading when present.
-    // If there is no actual previous value for the direct prior period, leave as empty string so the UI shows blank.
+    // If none, use the currentReading of the nearest earlier bill.
+    // If there is no earlier bill, leave as empty string so the UI shows blank.
     let previous = '';
     if (selectedBilling) {
       const prevVal = pick(selectedBilling, ['prevReading', 'PrevReading'], null);
@@ -788,7 +813,7 @@ function buildNormalizedRows() {
       concessionerName: getConcessionerDisplayName(concessioner, user),
       previous,
       present,
-      hasSavedPreviousReading: !!selectedBilling || !!previousBilling,
+      hasSavedPreviousReading: !!selectedBilling,
       hasSavedPresentReading: !!selectedBilling,
       draftPresent: '',
       isEditing: false,
@@ -853,7 +878,7 @@ function renderBillingRows(rows) {
     const amountText = hasReading ? savedAmountText : '--';
     const inputClassName = `reading-input${!initialValidation.isValid && initialValidation.hasValue ? ' is-invalid' : ''}`;
     const inputTitle = !initialValidation.isValid && initialValidation.hasValue
-      ? 'Present reading must be greater than or equal to Previous reading.'
+      ? escapeHtml(initialValidation.message)
       : '';
     const presentReadOnlyAttribute = item.hasSavedPresentReading ? 'readonly' : '';
     const previousReadOnlyAttribute = (item.hasSavedPreviousReading && !item.isEditing) ? 'readonly' : '';
@@ -920,6 +945,12 @@ function renderBillingRows(rows) {
     `;
   }).join('');
 
+  // Saving one row redraws the table: keep the cursor where the user is already typing
+  const focused = content.contains(document.activeElement) ? document.activeElement : null;
+  const focusedRole = focused?.getAttribute('data-role');
+  const focusedRowKey = focused?.getAttribute('data-row-key');
+
+  isRenderingRows = true;
   content.classList.add('has-table');
   content.innerHTML = `
     <div class="table-wrapper">
@@ -939,6 +970,16 @@ function renderBillingRows(rows) {
       </table>
     </div>
   `;
+  if (focusedRole && focusedRowKey) {
+    const input = content.querySelector(`input[data-role="${focusedRole}"][data-row-key="${focusedRowKey}"]`);
+    if (input) {
+      const typed = input.value;
+      input.focus();
+      input.value = '';
+      input.value = typed; // puts the cursor at the end
+    }
+  }
+  isRenderingRows = false;
   renderPaginationHost(rows);
   updateSaveButtonCount();
 }
@@ -960,6 +1001,20 @@ function applyBillingFilters(resetPage = true) {
   );
 
   const allRows = buildNormalizedRows();
+
+  // Keep readings that were typed but not saved yet
+  const unsaved = new Map(filteredBilling
+    .filter((row) => !row.hasExistingBilling && (row.draftPresent || row.previousEdited))
+    .map((row) => [`${row.rowKey}-${row.periodId}`, row]));
+  allRows.forEach((row) => {
+    const typed = unsaved.get(`${row.rowKey}-${row.periodId}`);
+    if (!typed || row.hasExistingBilling) return;
+    row.draftPresent = typed.draftPresent;
+    if (typed.previousEdited) {
+      row.previous = typed.previous;
+      row.previousEdited = true;
+    }
+  });
 
   filteredBilling = allRows.filter((item) => {
     const account = String(item.accountNumber || '').toLowerCase();
@@ -1128,19 +1183,12 @@ function setupTableRowActions() {
       // Update previous in memory
       const newPrevRaw = String(prevInput.value || '').trim();
       // preserve blank as '' to indicate no previous reading
-      let newPrev = newPrevRaw === '' ? '' : toNumber(newPrevRaw, 0);
+      const newPrev = newPrevRaw === '' ? '' : toNumber(newPrevRaw, 0);
 
-      // Enforce previous <= present (if present exists)
       const presentInputEl = prevInput.closest('tr')?.querySelector('.reading-input[data-role="current-reading"]');
-      const presentVal = presentInputEl ? toNumber(String(presentInputEl.value || '').trim(), 0) : 0;
-      if (presentInputEl && String(presentInputEl.value || '').trim() !== '') {
-        if (newPrev !== '' && newPrev > presentVal) {
-          newPrev = '';
-          prevInput.value = '';
-        }
-      }
 
       rowData.previous = newPrev;
+      rowData.previousEdited = true;
 
       // Re-validate present and recompute
       const presentValue = presentInputEl ? String(presentInputEl.value || '').trim() : '';
@@ -1175,6 +1223,7 @@ function setupTableRowActions() {
   });
 
   content.addEventListener('blur', async (event) => {
+    if (isRenderingRows) return;
     const presentInput = event.target.closest('.reading-input[data-role="current-reading"]');
     if (presentInput) {
       await saveReadingFromInput(presentInput);
@@ -1197,6 +1246,7 @@ function setupTableRowActions() {
     if (!rowData) return;
 
     const newPrevRaw = String(prevInput.value || '').trim();
+    if (newPrevRaw === String(prevInput.getAttribute('data-initial-value') || '') && !rowData.previousEdited) return;
     // preserve blank as '' to represent no previous reading
     const newPrev = newPrevRaw === '' ? '' : toNumber(newPrevRaw, 0);
     rowData.previous = newPrev;
@@ -1204,8 +1254,10 @@ function setupTableRowActions() {
     const presentStr = String(rowData.draftPresent ?? (rowData.present > 0 ? rowData.present : '')).trim();
 
     // If there's no present value and no existing billing, don't persist (nothing to save)
-    if (!presentStr && !rowData.hasExistingBilling) {
-      renderBillingRows(filteredBilling);
+    if (!presentStr && !rowData.hasExistingBilling) return;
+
+    if (newPrev === '') {
+      notifyBilling(BLANK_PREVIOUS_MESSAGE, 'error');
       return;
     }
 
@@ -1232,6 +1284,7 @@ function setupTableRowActions() {
       console.error(error);
       notifyBilling(error.message || 'Failed to save previous reading.', 'error');
     } finally {
+      prevInput.disabled = false;
       savingRows.delete(rowKey);
     }
   }

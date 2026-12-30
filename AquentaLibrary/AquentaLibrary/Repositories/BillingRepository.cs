@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using AquentaLibrary.Models;
 using Dapper;
+using Npgsql;
 
 namespace AquentaLibrary.Repositories
 {
@@ -16,7 +17,55 @@ namespace AquentaLibrary.Repositories
 
         public bool DeleteBilling(int id)
         {
-            return Delete(id);
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            bool hasPayment = conn.ExecuteScalar<bool>(
+                "SELECT EXISTS (SELECT 1 FROM tbl_payment WHERE billingid = @BillingId AND amountpaid > 0);",
+                new { BillingId = id }, tx);
+            if (hasPayment)
+            {
+                throw new InvalidOperationException("This bill already has a payment. Undo the payment first.");
+            }
+
+            conn.Execute("DELETE FROM tbl_payment WHERE billingid = @BillingId;", new { BillingId = id }, tx);
+            int affected = conn.Execute("DELETE FROM tbl_billing WHERE billingid = @BillingId;", new { BillingId = id }, tx);
+            tx.Commit();
+            return affected == 1;
+        }
+
+        private const decimal LateFee = 200.00m;
+
+        private static void ValidateReadings(BillingModel billing)
+        {
+            if (billing.PrevReading < 0 || billing.CurrentReading < 0)
+            {
+                throw new InvalidOperationException("Readings cannot be negative.");
+            }
+            if (billing.CurrentReading < billing.PrevReading)
+            {
+                throw new InvalidOperationException("Present reading cannot be lower than the previous reading.");
+            }
+        }
+
+        /// <summary>
+        /// The late fee is charged once a second month is unpaid, and only once while it stays unpaid.
+        /// </summary>
+        private static decimal GetLateFee(NpgsqlConnection conn, NpgsqlTransaction tx, BillingModel billing)
+        {
+            const string sql = @"
+                SELECT COALESCE(BOOL_OR(per.periodend < cur.periodend), FALSE)
+                       AND NOT COALESCE(BOOL_OR(b.penalty > 0), FALSE)
+                FROM tbl_billing b
+                INNER JOIN tbl_period per ON per.periodid = b.periodid
+                CROSS JOIN (SELECT periodend FROM tbl_period WHERE periodid = @PeriodId) cur
+                WHERE b.concessionerid = @ConcessionerID
+                  AND b.billamount + COALESCE(b.penalty, 0.00)
+                      > COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = b.billingid), 0.00);";
+
+            bool applies = conn.ExecuteScalar<bool>(sql, new { billing.PeriodId, billing.ConcessionerID }, tx);
+            return applies ? LateFee : 0.00m;
         }
 
         public IEnumerable<BillingModel> GetAllBilling()
@@ -137,10 +186,32 @@ namespace AquentaLibrary.Repositories
                 RETURNING billingid;";
 
             var createdAt = billing.CreatedAt == default ? DateTime.Now : billing.CreatedAt;
-            var status = string.IsNullOrWhiteSpace(billing.BillStatus) ? "Unpaid" : billing.BillStatus;
+            ValidateReadings(billing);
 
             using var conn = CreateConnection();
-            return conn.QuerySingle<int>(sql, new
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+
+            // Lock the customer so a double click cannot create the same bill twice
+            conn.Execute("SELECT 1 FROM tbl_concessioner WHERE concessionerid = @ConcessionerID FOR UPDATE;",
+                new { billing.ConcessionerID }, tx);
+
+            bool exists = conn.ExecuteScalar<bool>(
+                "SELECT EXISTS (SELECT 1 FROM tbl_billing WHERE concessionerid = @ConcessionerID AND periodid = @PeriodId);",
+                new { billing.ConcessionerID, billing.PeriodId }, tx);
+            if (exists)
+            {
+                throw new InvalidOperationException("This concessioner already has a bill for this month. Refresh the page and edit it instead.");
+            }
+
+            var penalty = billing.Penalty;
+            if (penalty == 0 && billing.BillAmount > 0)
+            {
+                penalty = GetLateFee(conn, tx, billing);
+            }
+            var status = billing.BillAmount + penalty > 0 ? "Unpaid" : "Paid";
+
+            int billingId = conn.QuerySingle<int>(sql, new
             {
                 billing.ConcessionerID,
                 billing.UserId,
@@ -148,10 +219,12 @@ namespace AquentaLibrary.Repositories
                 billing.PrevReading,
                 billing.CurrentReading,
                 billing.BillAmount,
-                billing.Penalty,
+                Penalty = penalty,
                 BillStatus = status,
                 CreatedAt = createdAt
-            });
+            }, tx);
+            tx.Commit();
+            return billingId;
         }
 
         public int UpdateBillingSP(BillingModel billing)
@@ -165,9 +238,15 @@ namespace AquentaLibrary.Repositories
                     currentreading = @CurrentReading,
                     billamount = @BillAmount,
                     penalty = @Penalty,
-                    billstatus = @BillStatus,
+                    billstatus = CASE
+                        WHEN COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = @BillingId), 0.00)
+                             >= @BillAmount + @Penalty THEN 'Paid'
+                        ELSE 'Unpaid'
+                    END,
                     createdat = CASE WHEN @CreatedAt > TIMESTAMP '1900-01-01' THEN @CreatedAt ELSE createdat END
                 WHERE billingid = @BillingId;";
+
+            ValidateReadings(billing);
 
             using var conn = CreateConnection();
             return conn.Execute(sql, new
@@ -180,7 +259,6 @@ namespace AquentaLibrary.Repositories
                 billing.CurrentReading,
                 billing.BillAmount,
                 billing.Penalty,
-                BillStatus = string.IsNullOrWhiteSpace(billing.BillStatus) ? "Unpaid" : billing.BillStatus,
                 billing.CreatedAt
             });
         }

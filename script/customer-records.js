@@ -347,7 +347,6 @@
     await api.put('/User', {
       userId,
       userName: newUsername,
-      pass: pickValue(user, ['pass', 'Pass', 'password', 'Password'], updates.accountNumber),
       firstName: updates.firstName,
       lastName: updates.lastName,
       userRole: pickValue(user, ['userRole', 'UserRole'], 'Concessioner'),

@@ -15,7 +15,14 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(periodServices.Add(period));
+            try
+            {
+                return Ok(periodServices.Add(period));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpPut]

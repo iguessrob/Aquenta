@@ -23,13 +23,7 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-function showNotification(message, type = 'error') {
-  if (window.showNotification) {
-    window.showNotification(message, type);
-  } else {
-    alert(message);
-  }
-}
+// showNotification comes from admin-topbar.js
 
 function getApi() {
   if (!window.AquentaApiClient) {
@@ -642,32 +636,8 @@ function buildInvoiceRows() {
       }, 0);
 
     const amount = selectedBilling ? toNumber(pick(selectedBilling, ['billAmount', 'BillAmount'], 0), 0) : 0;
-    let penalty = selectedBilling ? toNumber(pick(selectedBilling, ['penalty', 'Penalty'], 0), 0) : 0;
+    const penalty = selectedBilling ? toNumber(pick(selectedBilling, ['penalty', 'Penalty'], 0), 0) : 0;
     const billingId = selectedBilling ? toNumber(pick(selectedBilling, ['billingId', 'BillingId', 'billingID', 'BillingID'], 0), 0) : 0;
-
-    // CRITICAL: Automatic penalty (₱200)
-    // If a customer was unpaid last month and is still unpaid by the 20th of the current month
-    const now = new Date();
-    const currentDay = now.getDate();
-    if (currentDay >= 20 && selectedBilling && (pick(selectedBilling, ['displayStatus', 'DisplayStatus'], null) || selectedBilling.billStatus) === 'Unpaid' && penalty === 0) {
-      // Check if there was a previous month's unpaid bill
-      const previousBilling = billings
-        .filter((b) => {
-          const pid = toNumber(pick(b, ['periodId', 'PeriodId', 'periodID', 'PeriodID'], 0), 0);
-          const order = periodOrder.get(pid) || 0;
-          return order > 0 && order < selectedOrder;
-        })
-        .sort((a, b) => {
-          const pa = toNumber(pick(a, ['periodId', 'PeriodId', 'periodID', 'PeriodID'], 0), 0);
-          const pb = toNumber(pick(b, ['periodId', 'PeriodId', 'periodID', 'PeriodID'], 0), 0);
-          return (periodOrder.get(pb) || 0) - (periodOrder.get(pa) || 0);
-        })[0];
-
-      if (previousBilling && (pick(previousBilling, ['displayStatus', 'DisplayStatus'], null) || previousBilling.billStatus) === 'Unpaid') {
-        penalty = 200;
-        // In a real app, we might call an API here to persist this penalty
-      }
-    }
 
     const present = selectedBilling ? toNumber(pick(selectedBilling, ['currentReading', 'CurrentReading'], 0), 0) : null;
     const previous = selectedBilling ? toNumber(pick(selectedBilling, ['prevReading', 'PrevReading'], 0), 0) : null;

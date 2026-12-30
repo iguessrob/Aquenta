@@ -12,6 +12,7 @@ let filteredPaymentRows = [];
 let currentPaymentPage = 1;
 
 const PAYMENT_PAGE_SIZE = 25;
+let isSavingPayment = false;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -45,13 +46,7 @@ function getApi() {
   return window.AquentaApiClient;
 }
 
-function showNotification(message, type = 'error') {
-  if (window.showNotification) {
-    window.showNotification(message, type);
-  } else {
-    alert(message);
-  }
-}
+// showNotification comes from admin-topbar.js
 
 function formatPeso(value) {
   const num = toNumber(value);
@@ -154,12 +149,12 @@ function validateAmountPaidInput(rawValue) {
   }
 
   const value = Number(text);
-  if (!Number.isFinite(value) || value < 0) {
+  if (!Number.isFinite(value) || value <= 0) {
     return {
       hasValue: true,
       isValid: false,
       value: 0,
-      message: 'Amount Paid must be a valid non-negative number.',
+      message: 'Amount Paid must be greater than zero.',
     };
   }
 
@@ -200,12 +195,10 @@ function setPaymentRowEditState(billingId, isEditing) {
   const payment = getPaymentCacheEntry(billingId);
   if (!payment) return null;
 
-  const currentAmountPaid = toNumber(pick(payment, ['amountPaid', 'AmountPaid'], 0), 0);
+  // The box starts empty: what is typed is a new payment, added to earlier ones
   payment.isEditing = isEditing;
   payment.IsEditing = isEditing;
-  payment.draftAmountPaid = isEditing
-    ? String(pick(payment, ['draftAmountPaid', 'DraftAmountPaid'], '') || currentAmountPaid)
-    : '';
+  payment.draftAmountPaid = '';
   payment.DraftAmountPaid = payment.draftAmountPaid;
 
   return payment;
@@ -225,12 +218,12 @@ function updatePaymentCacheAmountPaid(billingId, amountPaid) {
 
 function getPaymentRowDraftAmount(row) {
   const draft = String(row?.draftAmountPaid ?? row?.DraftAmountPaid ?? '').trim();
-  if (draft !== '') return draft;
+  if (draft !== '' || row?.isEditing) return draft;
   return String(toNumber(row?.amountPaid ?? row?.AmountPaid ?? 0, 0));
 }
 
 function getPaymentRowBalance(row, amountPaidValue) {
-  return Math.max(0, toNumber(row.total, 0) - toNumber(amountPaidValue, 0));
+  return Math.max(0, toNumber(row.balance, 0) - toNumber(amountPaidValue, 0));
 }
 
 function setPaymentAmountInputState(input, validation, isEditing) {
@@ -241,20 +234,20 @@ function setPaymentAmountInputState(input, validation, isEditing) {
   input.title = !validation.isValid && validation.hasValue
     ? validation.message
     : isEditing
-      ? 'Update the amount paid and click Save.'
-      : 'Click Edit to modify amount paid.';
+      ? 'Type the amount received and press Enter.'
+      : 'Click the pencil to add a payment.';
 }
 
 function buildPaymentActionButtons(row) {
   const billingId = row.billingId;
   return `
-    <button class="payment-action-btn edit-btn" data-role="edit-payment" data-billing-id="${billingId}" title="Edit amount paid" aria-label="Edit amount paid">
+    <button class="payment-action-btn edit-btn" data-role="edit-payment" data-billing-id="${billingId}" title="Add a payment" aria-label="Add a payment">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M12 20h9"></path>
         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"></path>
       </svg>
     </button>
-    <button class="payment-action-btn delete-btn" data-role="clear-payment" data-billing-id="${billingId}" title="Clear amount paid" aria-label="Clear amount paid">
+    <button class="payment-action-btn delete-btn" data-role="clear-payment" data-billing-id="${billingId}" title="Undo the latest payment" aria-label="Undo the latest payment">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polyline points="3 6 5 6 21 6"></polyline>
         <path d="M19 6l-1 14H6L5 6"></path>
@@ -266,10 +259,24 @@ function buildPaymentActionButtons(row) {
   `;
 }
 
-function isPaymentDraftChanged(payment) {
-  const validation = validateAmountPaidInput(getPaymentRowDraftAmount(payment));
-  if (!validation.isValid) return false;
-  return validation.value !== toNumber(pick(payment, ['amountPaid', 'AmountPaid'], 0), 0);
+// One entry per bill: total paid and the date of the latest payment
+function groupPaymentsByBilling(payments) {
+  const byBilling = new Map();
+  payments.forEach((payment) => {
+    const billingId = toNumber(pick(payment, ['billingId', 'BillingId'], 0), 0);
+    const amount = toNumber(pick(payment, ['amountPaid', 'AmountPaid'], 0), 0);
+    const date = amount > 0 ? pick(payment, ['datePaid', 'DatePaid'], null) : null;
+
+    const entry = byBilling.get(billingId);
+    if (!entry) {
+      byBilling.set(billingId, { ...payment, amountPaid: amount, datePaid: date });
+      return;
+    }
+
+    entry.amountPaid += amount;
+    if (date && (!entry.datePaid || new Date(date) > new Date(entry.datePaid))) entry.datePaid = date;
+  });
+  return [...byBilling.values()];
 }
 
 function getPaymentPaginationMeta(rows) {
@@ -344,10 +351,16 @@ function buildPaymentRows(periodFilter = 0) {
     paymentByBilling.set(bid, p);
   });
 
+  // Closed accounts stay on the list while they still owe
+  const owing = new Set(paymentCache
+    .filter((p) => normalizeBillStatus(pick(p, ['billStatus', 'BillStatus'], '')) !== 'paid')
+    .map((p) => getConcessionerIdForPayment(p)));
+
   return concessionerCache
     .filter(c => {
       const status = String(pick(c, ['status', 'Status'], '')).trim().toLowerCase();
-      return status === '' || status === 'active';
+      return status === '' || status === 'active'
+        || owing.has(toNumber(pick(c, ['concessionerId', 'ConcessionerId', 'concessionerID', 'ConcessionerID'], 0), 0));
     })
     .map((concessioner) => {
       const concessionerId = toNumber(pick(concessioner, ['concessionerId', 'ConcessionerId', 'concessionerID', 'ConcessionerID'], 0), 0);
@@ -368,7 +381,7 @@ function buildPaymentRows(periodFilter = 0) {
       const period = periodMap.get(targetPeriodId) || null;
 
       const amount = billing ? toNumber(pick(billing, ['billAmount', 'BillAmount'], 0), 0) : 0;
-      const arrears = billing ? toNumber(pick(billing, ['arrears', 'Arrears'], 0), 0) : 0;
+      const arrears = payment ? toNumber(pick(payment, ['arrears', 'Arrears'], 0), 0) : 0;
       const lpRf = billing ? toNumber(pick(billing, ['lpRf', 'LpRf', 'lpRF', 'LPRF', 'penalty', 'Penalty'], 0), 0) : 0;
       const total = amount + arrears + lpRf;
 
@@ -552,7 +565,7 @@ function setupFilters() {
 
 async function savePaymentRow(billingId) {
   const payment = getPaymentCacheEntry(billingId);
-  if (!payment) return;
+  if (!payment || isSavingPayment) return;
 
   const draftValue = getPaymentRowDraftAmount(payment);
   const validation = validateAmountPaidInput(draftValue);
@@ -569,6 +582,7 @@ async function savePaymentRow(billingId) {
     return;
   }
 
+  isSavingPayment = true;
   try {
     const api = getApi();
 
@@ -581,12 +595,14 @@ async function savePaymentRow(billingId) {
 
     // Reload all data to reflect the distributed payments across multiple billings
     await loadData();
-    showNotification('Payment distributed successfully (arrears resolved first).', 'success');
+    showNotification('Payment saved. The oldest unpaid bills were paid first.', 'success');
   } catch (error) {
     console.error(error);
     // Extract error message from API response
     const errorMsg = error?.response?.message || error?.message || 'Failed to distribute payment.';
     showNotification(errorMsg, 'error');
+  } finally {
+    isSavingPayment = false;
   }
 }
 
@@ -610,7 +626,10 @@ function setupRowActions() {
     if (editBtn) {
       const billingId = toNumber(editBtn.getAttribute('data-billing-id'), 0);
       const payment = setPaymentRowEditState(billingId, true);
-      if (!payment) return;
+      if (!payment) {
+        showNotification('This customer has no bill for this month. Choose a month that has a bill.', 'error');
+        return;
+      }
 
       renderRows();
 
@@ -636,8 +655,8 @@ function setupRowActions() {
         return;
       }
 
-      // Confirm before reversing the distribution
-      if (!confirm('This will reverse all payment distributions for this concessioner. Continue?')) {
+      const name = getRenderedPaymentRow(billingId)?.name || 'this customer';
+      if (!confirm(`Undo the latest payment of ${name}? Earlier payments will not change.`)) {
         return;
       }
 
@@ -648,10 +667,10 @@ function setupRowActions() {
             concessionerID: concessionerId,
           });
           await loadData();
-          showNotification('Payment distribution reversed successfully.', 'success');
+          showNotification('Latest payment undone.', 'success');
         } catch (error) {
           console.error(error);
-          const errorMsg = error?.response?.message || error?.message || 'Failed to reverse distribution.';
+          const errorMsg = error?.response?.message || error?.message || 'Failed to undo the payment.';
           showNotification(errorMsg, 'error');
         }
       })();
@@ -694,15 +713,8 @@ function setupRowActions() {
       return;
     }
 
-    const changed = isPaymentDraftChanged(payment);
-    if (changed) {
-      event.preventDefault();
-      savePaymentRow(billingId);
-      return;
-    }
-
     event.preventDefault();
-    setTimeout(() => input.blur(), 0);
+    savePaymentRow(billingId);
   });
 
   container.addEventListener('blur', (event) => {
@@ -711,16 +723,16 @@ function setupRowActions() {
 
     const billingId = toNumber(input.getAttribute('data-billing-id'), 0);
     const payment = getPaymentCacheEntry(billingId);
-    if (!payment || !payment.isEditing) return;
+    if (!payment || !payment.isEditing || isSavingPayment) return;
 
     const validation = validateAmountPaidInput(payment.draftAmountPaid);
-    if (!validation.isValid) {
+    if (validation.hasValue && !validation.isValid) {
       setPaymentAmountInputState(input, validation, true);
       showNotification(validation.message, 'error');
       return;
     }
 
-    if (isPaymentDraftChanged(payment)) {
+    if (validation.isValid) {
       savePaymentRow(billingId);
       return;
     }
@@ -769,12 +781,12 @@ async function loadData() {
     const [payments, billings, concessioners, users, periods] = await Promise.all([
       api.get('/Payment'),
       api.get('/Billing'),
-      api.get('/Concessioner/active'),
+      api.get('/Concessioner'),
       api.get('/User'),
       api.get('/Period'),
     ]);
 
-    paymentCache = Array.isArray(payments) ? payments : [];
+    paymentCache = groupPaymentsByBilling(Array.isArray(payments) ? payments : []);
     billingCache = Array.isArray(billings) ? billings : [];
     concessionerCache = Array.isArray(concessioners) ? concessioners : [];
     userCache = Array.isArray(users) ? users : [];
