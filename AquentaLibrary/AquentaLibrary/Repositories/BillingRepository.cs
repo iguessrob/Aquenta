@@ -46,11 +46,8 @@ namespace AquentaLibrary.Repositories
                 SELECT EXISTS (
                     SELECT 1
                     FROM tbl_concessioner c
-                    INNER JOIN tbl_user u ON u.userid = c.userid
                     WHERE c.concessionerid = @ConcessionerID
-                      AND (UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER'
-                           OR c.accountnumber ILIKE '%MOTHER%'
-                           OR c.meternumber ILIKE '%MOTHER%')
+                      AND c.accounttype = 'Mother Meter'
                 );", new { billing.ConcessionerID }, tx);
             if (!isMotherMeter) return;
 
@@ -313,8 +310,7 @@ namespace AquentaLibrary.Repositories
                     ORDER BY p.periodend DESC, b2.createdat DESC
                     LIMIT 1
                 )
-                AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
-                AND c.accountnumber NOT ILIKE '%MOTHER%'
+                AND c.accounttype <> 'Mother Meter'
                 AND c.isdeleted = FALSE
                 AND u.isdeleted = FALSE;";
 

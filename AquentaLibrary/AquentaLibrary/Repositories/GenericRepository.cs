@@ -173,8 +173,7 @@ namespace AquentaLibrary.Repositories
                 WHERE c.status = @Status
                   AND c.isdeleted = FALSE
                   AND u.isdeleted = FALSE
-                  AND c.accountnumber NOT ILIKE '%MOTHER%'
-                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER';";
+                  AND c.accounttype <> 'Mother Meter';";
 
             using var conn = CreateConnection();
             return conn.QuerySingle<int>(sql, new { Status = status });

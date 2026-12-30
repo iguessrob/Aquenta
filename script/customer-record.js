@@ -134,7 +134,10 @@
     const district = lookups.districtMap.get(districtId) || {};
 
     const firstName = pick(user, ['firstName', 'FirstName'], '');
-    const lastName = pick(user, ['lastName', 'LastName'], '');
+    // "N/A" means there is no last name to show
+    const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim().replace(/^n\/a$/i, '');
+
+    const isMotherMeter = pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
 
     return {
       concessionerId: Number(pick(concessioner, ['concessionerId', 'ConcessionerId', 'concessionerID', 'ConcessionerID'], 0)),
@@ -142,11 +145,9 @@
       accountOrder: Number(pick(concessioner, ['accountOrder', 'AccountOrder'], 0)),
       fullName: [lastName, firstName].filter(Boolean).join(', '),
       district: String(pick(district, ['districtName', 'DistrictName'], '')),
-      rateClassification: String(pick(category, ['categoryName', 'CategoryName'], '')),
+      rateClassification: isMotherMeter ? 'Mother Meter' : String(pick(category, ['categoryName', 'CategoryName'], '')),
       connectionStatus: String(pick(concessioner, ['status', 'Status'], 'Active')),
-      isMotherMeter: String(firstName).trim().toUpperCase() === 'MOTHER METER'
-        || /MOTHER/i.test(pick(concessioner, ['accountNumber', 'AccountNumber'], ''))
-        || /MOTHER/i.test(pick(concessioner, ['meterNumber', 'MeterNumber'], '')),
+      isMotherMeter,
     };
   }
 

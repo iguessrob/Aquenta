@@ -13,7 +13,6 @@
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'
   ];
-  const MOTHER_FIRST_NAME = 'MOTHER METER';
   let selectedYear = new Date().getFullYear();
   let availableYears = [];
 
@@ -146,20 +145,7 @@
   }
 
   function isMotherMeterRecord(item) {
-    const firstName = String(item.firstName ?? item.FirstName ?? '').trim().toUpperCase();
-    const fullName = String(item.fullName ?? item.FullName ?? '').trim().toUpperCase();
-    const accountNumber = String(item.accountNumber ?? item.AccountNumber ?? '').trim().toUpperCase();
-    const meterNumber = String(item.meterNumber ?? item.MeterNumber ?? '').trim().toUpperCase();
-
-    const matchesName =
-      firstName === MOTHER_FIRST_NAME ||
-      fullName === MOTHER_FIRST_NAME ||
-      fullName.includes(MOTHER_FIRST_NAME);
-
-    const matchesAccount = accountNumber.includes('MOTHER');
-    const matchesMeter = meterNumber.includes('MOTHER');
-
-    return matchesName || matchesAccount || matchesMeter;
+    return (item.accountType ?? item.AccountType) === 'Mother Meter';
   }
 
   function aggregateFromBillingSummary(rows, targetYear) {

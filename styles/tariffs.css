@@ -351,25 +351,19 @@ body {
 }
 
 .tariff-title {
-  font-size: 32px;
-  font-weight: 800;
-  color: #0f172a;
-  margin-bottom: 24px;
-  letter-spacing: -0.02em;
+  font-size: 22px;
+  font-weight: 600;
+  color: #111827;
   grid-column: 1 / -1;
 }
 
 .version-management-card {
   grid-column: 1 / -1;
   background: #ffffff;
-  border-radius: 20px;
-  border: 1px solid #e2e8f0;
-  padding: 24px 32px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-bottom: 24px;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  padding: 16px 24px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .version-controls-row {
@@ -393,7 +387,7 @@ body {
 }
 
 .version-selector-label {
-  font-size: 18px;
+  font-size: 14px;
   font-weight: 600;
   color: #111827;
 }
@@ -409,15 +403,15 @@ body {
 }
 
 .version-select {
-  min-width: 320px;
-  height: 48px;
-  border-radius: 12px;
+  min-width: 220px;
+  height: 40px;
+  border-radius: 8px;
   border: 1px solid #cbd5e1;
   background: #fff;
   color: #1e293b;
-  font-size: 16px;
-  font-weight: 600;
-  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 0 12px;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -434,9 +428,9 @@ body {
 }
 
 .version-action-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
   border: 1px solid #e2e8f0;
   display: inline-flex;
   align-items: center;
@@ -469,18 +463,18 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 0 24px;
-  height: 48px;
-  border-radius: 12px;
+  gap: 8px;
+  padding: 0 18px;
+  height: 40px;
+  border-radius: 8px;
   border: none;
   background: linear-gradient(180deg, #1f5fae 0%, #1d3f8d 100%);
   color: #ffffff;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.2s;
-  box-shadow: 0 8px 18px rgba(29, 63, 141, 0.25);
 }
 
 .create-version-btn:hover {
@@ -492,14 +486,14 @@ body {
 .current-version-chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: fit-content;
-  padding: 10px 18px;
+  padding: 5px 12px;
   border-radius: 999px;
   background: #bbf7d0;
   color: #047857;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.02em;
 }
 
@@ -627,13 +621,13 @@ body {
   background: linear-gradient(180deg, #1f5fae 0%, #1d3f8d 100%);
   color: white;
   border: none;
-  padding: 12px 24px;
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 600;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 8px 18px rgba(29, 63, 141, 0.25);
 }
 
 .add-rate-btn:hover {
@@ -823,10 +817,6 @@ body {
   .version-select {
     min-width: 0;
     width: 100%;
-    font-size: 18px;
-    height: 48px;
-    border-width: 2px;
-    border-radius: 12px;
   }
 
   .edit-version-btn {
@@ -837,13 +827,6 @@ body {
   .create-version-btn {
     width: 100%;
     min-width: 0;
-    height: 52px;
-    font-size: 18px;
-    border-radius: 12px;
-  }
-
-  .create-version-btn span {
-    font-size: 18px;
   }
 
   .version-modal-content {
@@ -925,19 +908,6 @@ body {
   .tariff-table thead th,
   .tariff-table tbody td {
     padding: 8px 10px;
-  }
-
-  .version-selector-label {
-    font-size: 16px;
-  }
-
-  .current-version-chip {
-    font-size: 13px;
-    padding: 8px 12px;
-  }
-
-  .create-version-btn span {
-    font-size: 16px;
   }
 
 }

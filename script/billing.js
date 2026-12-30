@@ -575,16 +575,8 @@ function getBillingAmountForRow(isActive, categoryId, consumption, hasReading) {
   return getTariffAmount(categoryId, safeConsumption);
 }
 
-function isMotherMeterConcessioner(concessioner, user = null) {
-  const firstName = String(pick(user, ['firstName', 'FirstName'], '')).trim().toUpperCase();
-  const fullName = String(getConcessionerDisplayName(concessioner, user)).trim().toUpperCase();
-  const accountNumber = String(pick(concessioner, ['accountNumber', 'AccountNumber'], '')).trim().toUpperCase();
-  const meterNumber = String(pick(concessioner, ['meterNumber', 'MeterNumber'], '')).trim().toUpperCase();
-
-  return firstName === 'MOTHER METER'
-    || fullName.includes('MOTHER METER')
-    || accountNumber.includes('MOTHER')
-    || meterNumber.includes('MOTHER');
+function isMotherMeterConcessioner(concessioner) {
+  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
 }
 
 function escapeHtml(value) {
@@ -597,7 +589,8 @@ function escapeHtml(value) {
 }
 
 function getConcessionerDisplayName(concessioner, user) {
-  const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim();
+  // "N/A" means there is no last name to show
+  const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim().replace(/^n\/a$/i, '');
   const firstName = String(pick(user, ['firstName', 'FirstName'], '')).trim();
 
   if (lastName || firstName) {
@@ -751,7 +744,7 @@ function buildNormalizedRows() {
     const userId = toNumber(pick(concessioner, ['userId', 'UserId', 'userID', 'UserID'], 0), 0);
     const user = userMap.get(userId) || null;
     const billings = billingByConcessioner.get(concessionerId) || [];
-    const isMotherMeter = isMotherMeterConcessioner(concessioner, user);
+    const isMotherMeter = isMotherMeterConcessioner(concessioner);
 
     const selectedBilling = billings.find((billing) => {
       const periodId = toNumber(pick(billing, ['periodId', 'PeriodId', 'periodID', 'PeriodID'], 0), 0);

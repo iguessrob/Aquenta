@@ -27,8 +27,7 @@ namespace AquentaLibrary.Repositories
                 WHERE c.status = @Status
                   AND c.isdeleted = FALSE
                   AND u.isdeleted = FALSE
-                  AND c.accountnumber NOT ILIKE '%MOTHER%'
-                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER';";
+                  AND c.accounttype <> 'Mother Meter';";
 
             using var conn = CreateConnection();
             return conn.QuerySingle<int>(sql, new { Status = status });
@@ -44,8 +43,7 @@ namespace AquentaLibrary.Repositories
                 INNER JOIN tbl_period per ON per.periodid = b.periodid
                 WHERE per.periodstart >= @StartDate
                   AND per.periodstart < @EndDate
-                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
-                  AND c.accountnumber NOT ILIKE '%MOTHER%'
+                  AND c.accounttype <> 'Mother Meter'
                   AND c.isdeleted = FALSE
                   AND u.isdeleted = FALSE;";
 
@@ -61,8 +59,7 @@ namespace AquentaLibrary.Repositories
                 INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
                 INNER JOIN tbl_user u ON u.userid = c.userid
                 WHERE b.billstatus <> 'Paid'
-                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
-                  AND c.accountnumber NOT ILIKE '%MOTHER%'
+                  AND c.accounttype <> 'Mother Meter'
                   AND c.isdeleted = FALSE
                   AND u.isdeleted = FALSE;";
 
@@ -91,8 +88,7 @@ namespace AquentaLibrary.Repositories
                     ORDER BY pe.periodend DESC, b2.createdat DESC
                     LIMIT 1
                 )
-                AND UPPER(BTRIM(COALESCE(u.firstname, ''))) NOT LIKE '%MOTHER METER%'
-                AND UPPER(BTRIM(COALESCE(c.accountnumber, ''))) NOT LIKE 'ACC-MOTHER%'
+                AND c.accounttype <> 'Mother Meter'
                 AND c.isdeleted = FALSE
                 AND u.isdeleted = FALSE;";
 
@@ -165,9 +161,7 @@ namespace AquentaLibrary.Repositories
                 FROM tbl_concessioner c
                 INNER JOIN tbl_user u ON u.userid = c.userid
                 WHERE c.isdeleted = FALSE
-                  AND c.accountnumber NOT ILIKE '%MOTHER%'
-                  AND COALESCE(c.meternumber, '') NOT ILIKE '%MOTHER%'
-                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER';";
+                  AND c.accounttype <> 'Mother Meter';";
             using var conn = CreateConnection();
             return conn.QuerySingle<int>(sql);
         }
@@ -246,7 +240,7 @@ namespace AquentaLibrary.Repositories
                     ON c.districtid = d.districtid
                     AND c.status = 'Active'
                     AND c.isdeleted = FALSE
-                    AND c.accountnumber NOT ILIKE '%MOTHER%'
+                    AND c.accounttype <> 'Mother Meter'
                 LEFT JOIN tbl_billing b
                     ON b.concessionerid = c.concessionerid
                     AND b.periodid = @PeriodId
@@ -303,8 +297,7 @@ namespace AquentaLibrary.Repositories
                 CROSS JOIN vw_advancedreport_latestbillingmonth lm
                 WHERE d.periodstart >= lm.monthstart
                   AND d.periodstart < lm.monthend
-                  AND d.accountnumber NOT ILIKE '%MOTHER%'
-                  AND UPPER(BTRIM(COALESCE(d.firstname, ''))) <> 'MOTHER METER'
+                  AND d.accounttype <> 'Mother Meter'
                 GROUP BY d.districtid, d.districtname
                 HAVING SUM(d.consumption) > 0
                 ORDER BY SUM(d.consumption) DESC;";
@@ -334,7 +327,8 @@ namespace AquentaLibrary.Repositories
                     r.membershipname AS ""MembershipName"",
                     r.periodstart AS ""PeriodStart"",
                     r.periodend AS ""PeriodEnd"",
-                    r.meternumber AS ""MeterNumber""
+                    r.meternumber AS ""MeterNumber"",
+                    r.accounttype AS ""AccountType""
                 FROM vw_advancedreport_billingreportbase r
                 ORDER BY r.billingid DESC;";
 
@@ -371,7 +365,7 @@ namespace AquentaLibrary.Repositories
         {
             const string sql = @"
                 SELECT
-                    BTRIM(CONCAT(COALESCE(d.firstname, ''), ' ', COALESCE(d.lastname, ''))) AS ""FullName"",
+                    BTRIM(CONCAT(COALESCE(d.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(d.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS ""FullName"",
                     d.accountnumber AS ""AccountNumber"",
                     d.address AS ""Address"",
                     d.contactnumber AS ""ContactNumber"",
@@ -460,16 +454,12 @@ namespace AquentaLibrary.Repositories
                     SELECT
                         EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))::int AS monthindex,
                         COALESCE(SUM(CASE
-                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER'
-                              OR c.accountnumber ILIKE '%MOTHER%'
-                              OR c.meternumber ILIKE '%MOTHER%'
+                            WHEN c.accounttype = 'Mother Meter'
                             THEN (b.currentreading - b.prevreading)
                             ELSE 0
                         END), 0)::int AS mothermeterconsumption,
                         COALESCE(SUM(CASE
-                            WHEN UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER'
-                              OR c.accountnumber ILIKE '%MOTHER%'
-                              OR c.meternumber ILIKE '%MOTHER%'
+                            WHEN c.accounttype = 'Mother Meter'
                             THEN 0
                             ELSE (b.currentreading - b.prevreading)
                         END), 0)::int AS concessionerconsumption
@@ -582,7 +572,7 @@ namespace AquentaLibrary.Repositories
                     c.concessionerid AS ""ConcessionerID"",
                     c.accountnumber AS ""AccountNumber"",
                     c.meternumber AS ""MeterNumber"",
-                    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS ""CustomerName"",
+                    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(u.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS ""CustomerName"",
                     u.username AS ""Username"",
                     c.address AS ""Address"",
                     c.contactnumber AS ""ContactNumber"",

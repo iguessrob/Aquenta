@@ -135,16 +135,7 @@ function resolveBillingDate(item, periodById) {
 }
 
 function isMotherMeterConcessioner(item) {
-  const firstName = String(item.firstName ?? item.FirstName ?? '').trim().toUpperCase();
-  const fullName = String(item.fullName ?? item.FullName ?? '').trim().toUpperCase();
-  const accountNumber = String(item.accountNumber ?? item.AccountNumber ?? '').trim().toUpperCase();
-  const meterNumber = String(item.meterNumber ?? item.MeterNumber ?? '').trim().toUpperCase();
-
-  const isMotherName = fullName.includes('MOTHER');
-  const isMotherAccount = accountNumber.includes('MOTHER');
-  const isMotherMeter = meterNumber.includes('MOTHER');
-
-  return isMotherName || isMotherAccount || isMotherMeter;
+  return (item.accountType ?? item.AccountType) === 'Mother Meter';
 }
 
 function getLatestPeriodId(periodList, billingList) {

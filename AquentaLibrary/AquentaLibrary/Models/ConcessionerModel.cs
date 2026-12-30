@@ -49,5 +49,9 @@ namespace AquentaLibrary.Models
 
         [Column("IsDeleted")]
         public bool IsDeleted { get; set; }
+
+        // Chosen when the account is added: "Concessioner" or "Mother Meter" (tracking only)
+        [Column("AccountType")]
+        public string AccountType { get; set; } = "Concessioner";
     }
 }

@@ -56,9 +56,8 @@ WHERE u.userrole = 'Concessioner'
 UPDATE tbl_billing b
 SET billamount = 0.00, penalty = 0.00
 FROM tbl_concessioner c
-INNER JOIN tbl_user u ON u.userid = c.userid
 WHERE c.concessionerid = b.concessionerid
-  AND (UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER' OR c.accountnumber ILIKE '%MOTHER%' OR c.meternumber ILIKE '%MOTHER%')
+  AND c.accounttype = 'Mother Meter'
   AND (b.billamount <> 0 OR b.penalty <> 0)
   AND NOT EXISTS (SELECT 1 FROM tbl_payment p WHERE p.billingid = b.billingid AND p.amountpaid > 0);
 

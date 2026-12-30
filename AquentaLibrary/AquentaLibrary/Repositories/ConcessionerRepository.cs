@@ -36,7 +36,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE isdeleted = FALSE
                 ORDER BY sortdistrictorder, accountorder, concessionerid;";
@@ -61,7 +62,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE status = 'Active'
                   AND isdeleted = FALSE
@@ -87,7 +89,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM tbl_concessioner
                 WHERE concessionerid = @ConcessionerId
                   AND isdeleted = FALSE;";
@@ -112,7 +115,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE status = @Status
                   AND isdeleted = FALSE
@@ -138,7 +142,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE districtid = @DistrictId
                   AND isdeleted = FALSE
@@ -164,7 +169,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE userid = @UserId
                   AND isdeleted = FALSE
@@ -179,6 +185,11 @@ namespace AquentaLibrary.Repositories
             if (concessioner.AccountOrder < 1)
             {
                 throw new InvalidOperationException("AccountOrder must be a positive whole number.");
+            }
+
+            if (concessioner.AccountType != "Concessioner" && concessioner.AccountType != "Mother Meter")
+            {
+                throw new InvalidOperationException("Account type must be Concessioner or Mother Meter.");
             }
 
             using var conn = CreateConnection();
@@ -213,11 +224,11 @@ namespace AquentaLibrary.Repositories
                 var newId = conn.QuerySingle<int>(
                     @"INSERT INTO tbl_concessioner (
                           userid, categoryid, membershipid, districtid, accountnumber, accountorder,
-                          meternumber, address, contactnumber, emailaddress, status, isdeleted
+                          meternumber, address, contactnumber, emailaddress, status, isdeleted, accounttype
                       )
                       VALUES (
                           @UserId, @CategoryId, @MembershipId, @DistrictId, @AccountNumber, @AccountOrder,
-                          @MeterNumber, @Address, @ContactNumber, @EmailAddress, @Status, FALSE
+                          @MeterNumber, @Address, @ContactNumber, @EmailAddress, @Status, FALSE, @AccountType
                       )
                       RETURNING concessionerid;",
                     new
@@ -232,7 +243,8 @@ namespace AquentaLibrary.Repositories
                         Address = concessioner.Address ?? string.Empty,
                         ContactNumber = concessioner.ContactNumber ?? string.Empty,
                         concessioner.EmailAddress,
-                        concessioner.Status
+                        concessioner.Status,
+                        concessioner.AccountType
                     },
                     transaction: tx);
 
@@ -471,9 +483,7 @@ namespace AquentaLibrary.Repositories
                 FROM tbl_concessioner c
                 INNER JOIN tbl_user u ON u.userid = c.userid
                 WHERE c.isdeleted = FALSE
-                  AND c.accountnumber NOT ILIKE '%MOTHER%'
-                  AND COALESCE(c.meternumber, '') NOT ILIKE '%MOTHER%'
-                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER';";
+                  AND c.accounttype <> 'Mother Meter';";
             using var conn = CreateConnection();
             return conn.QuerySingle<int>(sql);
         }

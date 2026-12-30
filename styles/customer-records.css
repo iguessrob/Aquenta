@@ -152,6 +152,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   height: 40px;
   padding: 0 18px;
   border-radius: 8px;
@@ -690,6 +691,58 @@ body[data-page="view-customer"] .modal-footer .btn-danger:hover {
   font-size: 15px;
   font-weight: 600;
   color: #111827;
+}
+
+.account-type {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.account-type legend {
+  margin-bottom: 8px;
+}
+
+.account-type-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 14px;
+  color: #111827;
+  cursor: pointer;
+}
+
+.account-type-option input {
+  margin-top: 3px;
+  accent-color: #0e58ad;
+}
+
+.account-type-option small {
+  display: block;
+  font-size: 13px;
+  color: #475569;
+}
+
+.account-type-warning {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background-color: #fef3c7;
+  color: #78350f;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.account-type-current {
+  margin-bottom: 12px;
+  font-size: 14px;
+  color: #475569;
+}
+
+.concessioner-section [hidden],
+.account-type-warning[hidden] {
+  display: none;
 }
 
 .concessioner-grid {

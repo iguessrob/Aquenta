@@ -226,7 +226,7 @@
       return `
         <tr>
           <td>${String(accountNumber ?? '')}</td>
-          <td>${String(firstName ?? '')} ${String(lastName ?? '')}</td>
+          <td>${String(firstName ?? '')} ${String(lastName ?? '').trim().replace(/^n\/a$/i, '')}</td>
           <td>${String(districtName ?? '')}</td>
           <td>${formatCurrency(totalArrears)}</td>
           <td>${formatCurrency(totalPenalty)}</td>

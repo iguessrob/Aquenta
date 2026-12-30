@@ -48,7 +48,7 @@
   }
 
   function getFullName(customer) {
-    return `${customer.firstName ?? customer.FirstName ?? ''} ${customer.lastName ?? customer.LastName ?? ''}`.trim();
+    return `${customer.firstName ?? customer.FirstName ?? ''} ${String(customer.lastName ?? customer.LastName ?? '').trim().replace(/^n\/a$/i, '')}`.trim();
   }
 
   function getMembershipValue(customer) {
