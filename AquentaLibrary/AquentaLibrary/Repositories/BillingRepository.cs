@@ -86,9 +86,7 @@ namespace AquentaLibrary.Repositories
                     p.periodstart,
                     p.periodend
                 FROM tbl_billing b
-                INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
                 LEFT JOIN tbl_period p ON b.periodid = p.periodid
-                WHERE c.isdeleted = FALSE
                 ORDER BY b.billingid DESC;";
 
             using var conn = CreateConnection();

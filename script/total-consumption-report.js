@@ -14,8 +14,6 @@
     'July', 'August', 'September', 'October', 'November', 'December'
   ];
   const MOTHER_FIRST_NAME = 'MOTHER METER';
-  const MOTHER_ACCOUNT_PREFIX = 'ACC-MOTHER';
-  const MOTHER_METER_PREFIX = 'MTR-MOTHER';
   let selectedYear = new Date().getFullYear();
   let availableYears = [];
 
@@ -158,8 +156,8 @@
       fullName === MOTHER_FIRST_NAME ||
       fullName.includes(MOTHER_FIRST_NAME);
 
-    const matchesAccount = accountNumber.startsWith(MOTHER_ACCOUNT_PREFIX);
-    const matchesMeter = meterNumber.startsWith(MOTHER_METER_PREFIX);
+    const matchesAccount = accountNumber.includes('MOTHER');
+    const matchesMeter = meterNumber.includes('MOTHER');
 
     return matchesName || matchesAccount || matchesMeter;
   }
@@ -247,7 +245,10 @@
         annualConcessioners += monthData.concessionerConsumption;
         annualMembers += monthData.memberConsumption;
         annualNonMembers += monthData.nonMemberConsumption;
-        annualWaterLoss += monthData.waterLoss;
+        // Water loss needs a mother meter reading for that month
+        const hasLoss = monthData.motherMeterConsumption > 0;
+        if (hasLoss) annualWaterLoss += monthData.waterLoss;
+        const lossText = hasLoss || monthData.concessionerConsumption === 0 ? monthData.waterLoss.toLocaleString() : '--';
 
         const row = document.createElement('tr');
         row.innerHTML = `
@@ -256,7 +257,7 @@
           <td class="text-right">${monthData.concessionerConsumption.toLocaleString()}</td>
           <td class="text-right">${monthData.memberConsumption.toLocaleString()}</td>
           <td class="text-right">${monthData.nonMemberConsumption.toLocaleString()}</td>
-          <td class="text-right">${monthData.waterLoss.toLocaleString()}</td>
+          <td class="text-right">${lossText}</td>
         `;
         tableBody.appendChild(row);
       });

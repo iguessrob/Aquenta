@@ -176,95 +176,40 @@ function getLatestPeriodId(periodList, billingList) {
   return latestPeriodId;
 }
 
-function computeLatestConcessionerCardMetrics(billingList, paymentList, periodList, concessionerList) {
+// Everything customers still owe, and how much of it is from the latest billing month
+function computePendingCollections(billingList, paymentList, periodList, concessionerList) {
   const latestPeriodId = getLatestPeriodId(periodList, billingList);
-  if (latestPeriodId <= 0) {
-    return {
-      pendingCollections: 0,
-      waterConsumed: 0,
-      motherMeterConsumed: 0,
-    };
-  }
-
-  // The /Concessioner API (SP_GetAllConcessioner) already filters IsDeleted=0,
-  // so we build a whitelist of active concessioner IDs and only process those billings.
-  const activeConcessionerIds = new Set(
+  const customerIds = new Set(
     (concessionerList || [])
+      .filter((c) => !isMotherMeterConcessioner(c))
       .map((c) => toNumber(c.concessionerId ?? c.ConcessionerID ?? c.ConcessionerId))
-      .filter((id) => id > 0)
-  );
-
-  const motherConcessionerIds = new Set(
-    (concessionerList || [])
-      .filter((c) => isMotherMeterConcessioner(c))
-      .map((c) => toNumber(c.concessionerId ?? c.ConcessionerID ?? c.ConcessionerId))
-      .filter((id) => id > 0)
-  );
-
-  const allLatestBills = (billingList || []).filter((bill) => {
-    const periodId = toNumber(bill.periodId ?? bill.PeriodID ?? bill.PeriodId);
-    if (periodId !== latestPeriodId) return false;
-    // Only include billing records for active (non-deleted) concessioners
-    const cid = toNumber(bill.concessionerId ?? bill.concessionerID ?? bill.ConcessionerID ?? bill.ConcessionerId);
-    return activeConcessionerIds.size === 0 || activeConcessionerIds.has(cid);
-  });
-
-  const latestBillIdSet = new Set(
-    allLatestBills
-      .filter(bill => {
-        const cid = toNumber(bill.concessionerId ?? bill.concessionerID ?? bill.ConcessionerID ?? bill.ConcessionerId);
-        return !motherConcessionerIds.has(cid);
-      })
-      .map((bill) => toNumber(bill.billingId ?? bill.BillingID ?? bill.BillingId))
-      .filter((id) => id > 0)
   );
 
   const paidByBillingId = new Map();
   (paymentList || []).forEach((payment) => {
     const billingId = toNumber(payment.billingId ?? payment.BillingID ?? payment.BillingId);
-    if (!latestBillIdSet.has(billingId)) return;
-
     const amountPaid = toNumber(payment.amountPaid ?? payment.AmountPaid);
     paidByBillingId.set(billingId, (paidByBillingId.get(billingId) || 0) + amountPaid);
   });
 
-  let pendingCollections = 0;
-  let waterConsumed = 0;
-  let motherMeterConsumed = 0;
+  let total = 0;
+  let latestMonth = 0;
+  (billingList || []).forEach((bill) => {
+    const customerId = toNumber(bill.concessionerId ?? bill.concessionerID ?? bill.ConcessionerID ?? bill.ConcessionerId);
+    if (!customerIds.has(customerId)) return;
 
-  allLatestBills.forEach((bill) => {
     const billingId = toNumber(bill.billingId ?? bill.BillingID ?? bill.BillingId);
-    const concessionerId = toNumber(bill.concessionerId ?? bill.concessionerID ?? bill.ConcessionerID ?? bill.ConcessionerId);
-    const isMother = motherConcessionerIds.has(concessionerId);
+    const billed = toNumber(bill.billAmount ?? bill.BillAmount) + toNumber(bill.penalty ?? bill.Penalty);
+    const remaining = Math.max(0, billed - (paidByBillingId.get(billingId) || 0));
 
-    const prevReading = toNumber(bill.prevReading ?? bill.PrevReading);
-    const currentReading = toNumber(bill.currentReading ?? bill.CurrentReading);
-    const consumption = Math.max(0, currentReading - prevReading);
-
-    if (isMother) {
-      motherMeterConsumed += consumption;
-    } else {
-      waterConsumed += consumption;
-
-      const billAmount = toNumber(bill.billAmount ?? bill.BillAmount);
-      const penalty = toNumber(bill.penalty ?? bill.Penalty);
-      const paidAmount = toNumber(paidByBillingId.get(billingId) || 0);
-      const remaining = (billAmount + penalty) - paidAmount;
-
-      if (remaining > 0) {
-        pendingCollections += remaining;
-      }
-    }
+    total += remaining;
+    if (toNumber(bill.periodId ?? bill.PeriodID ?? bill.PeriodId) === latestPeriodId) latestMonth += remaining;
   });
 
-  return {
-    pendingCollections,
-    waterConsumed,
-    motherMeterConsumed,
-  };
+  return { total, latestMonth };
 }
 
-function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear, concessionerList) {
+function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear) {
   const billingList = Array.isArray(billings) ? billings : [];
   const paymentList = Array.isArray(payments) ? payments : [];
   const periodList = Array.isArray(periods) ? periods : [];
@@ -272,21 +217,8 @@ function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear
     periodList.map((period) => [toNumber(period.periodId ?? period.PeriodID ?? period.PeriodId), period])
   );
 
-  // The /Concessioner API already filters IsDeleted=0, so the returned list
-  // is a whitelist of active concessioner IDs. Only process billing records in this whitelist.
-  const activeConcessionerIds = new Set(
-    (Array.isArray(concessionerList) ? concessionerList : [])
-      .map((c) => toNumber(c.concessionerId ?? c.ConcessionerID ?? c.ConcessionerId))
-      .filter((id) => id > 0)
-  );
-
-  // Filter out billing records not belonging to any active concessioner
-  const activeBillingList = activeConcessionerIds.size > 0
-    ? billingList.filter((bill) => {
-        const cid = toNumber(bill.concessionerId ?? bill.concessionerID ?? bill.ConcessionerID ?? bill.ConcessionerId);
-        return activeConcessionerIds.has(cid);
-      })
-    : billingList;
+  // Bills of deleted customers stay in, so past months never change
+  const activeBillingList = billingList;
 
   const monthlyDataForSelectedYear = MONTH_NAMES.map((monthName) => ({
     month: monthName,
@@ -411,7 +343,6 @@ async function loadDashboardData() {
 
   const [
     activeMembersCount,
-    latestMonthPendingCollectionsRaw,
     latestMonthWaterConsumed,
     billings,
     payments,
@@ -419,7 +350,6 @@ async function loadDashboardData() {
     concessioners,
   ] = await Promise.all([
     safeGetActiveMembersCount(),
-    safeApiGet('/Report/latest-month-pending-collections', null),
     safeApiGet('/Billing/water-consumption/latest-month', 0),
     safeApiGet('/Billing', []),
     safeApiGet('/Payment', []),
@@ -481,22 +411,16 @@ async function loadDashboardData() {
     }
   }
 
-  const fallbackMetrics = buildFallbackDashboardMetrics(billings, payments, periods, currentYear, concessioners);
-  const cardMetrics = computeLatestConcessionerCardMetrics(
+  const fallbackMetrics = buildFallbackDashboardMetrics(billings, payments, periods, currentYear);
+  const pending = computePendingCollections(
     billingList,
     Array.isArray(payments) ? payments : [],
     periodList,
     Array.isArray(concessioners) ? concessioners : []
   );
-
-  const latestMonthPendingCollections = cardMetrics.pendingCollections > 0
-    ? cardMetrics.pendingCollections
-    : (latestMonthPendingCollectionsRaw === null
-      ? fallbackMetrics.latestMonthPendingCollections
-      : toNumber(latestMonthPendingCollectionsRaw));
-  const latestMonthWaterConsumedConcessioners = cardMetrics.waterConsumed > 0
-    ? cardMetrics.waterConsumed
-    : toNumber(latestMonthWaterConsumed);
+  const latestMonthLabel = latestBillingDate
+    ? latestBillingDate.toLocaleString('en-US', { month: 'long', year: 'numeric' })
+    : '';
 
   // Total Active Concessioners: compute locally excluding mother meter concessioners to ensure accuracy
   const activeMembersElement = document.querySelector('.summary-card:nth-of-type(1) .card-value');
@@ -514,11 +438,14 @@ async function loadDashboardData() {
     if (activeMembersElement) activeMembersElement.textContent = activeMembersCount.toLocaleString();
   }
 
-  // Pending Collections: prefer locally computed value which excludes mother meters
+  // Pending Collections: everything still owed, from all months
   const pendingCollectionsElement = document.querySelector('.summary-card:nth-of-type(2) .card-value');
-  const pendingCollections = toNumber(cardMetrics.pendingCollections ?? latestMonthPendingCollections);
   if (pendingCollectionsElement) {
-    pendingCollectionsElement.textContent = `₱${pendingCollections.toLocaleString()}`;
+    pendingCollectionsElement.textContent = `₱${pending.total.toLocaleString()}`;
+  }
+  const pendingCollectionsNote = document.getElementById('pendingCollectionsNote');
+  if (pendingCollectionsNote) {
+    pendingCollectionsNote.textContent = latestMonthLabel ? `₱${pending.latestMonth.toLocaleString()} from ${latestMonthLabel}` : '';
   }
 
   monthlyData = fallbackMetrics.monthlyDataForSelectedYear;
@@ -527,12 +454,23 @@ async function loadDashboardData() {
 
   const waterConsumedElement = document.querySelector('.summary-card:nth-of-type(3) .card-value');
   if (waterConsumedElement) {
-    waterConsumedElement.textContent = `${toNumber(latestMonthWaterConsumedConcessioners).toLocaleString()} m³`;
+    // Same figure as the Water Distribution panel, so the two always agree
+    const waterConsumed = latestMonthWaterData?.concessionerConsumption ?? latestMonthWaterData?.ConcessionerConsumption ?? latestMonthWaterConsumed;
+    waterConsumedElement.textContent = `${toNumber(waterConsumed).toLocaleString()} m³`;
+  }
+  const waterConsumedNote = document.getElementById('waterConsumedNote');
+  if (waterConsumedNote) {
+    waterConsumedNote.textContent = latestMonthLabel;
   }
 
   const totalAnnualElement = document.getElementById('totalAnnual');
   if (totalAnnualElement) {
     totalAnnualElement.textContent = `₱${toNumber(fallbackMetrics.totalAnnualAccountReceivableForSelectedYear).toLocaleString()}`;
+  }
+
+  const totalAnnualYearElement = document.getElementById('totalAnnualYear');
+  if (totalAnnualYearElement) {
+    totalAnnualYearElement.textContent = String(currentYear);
   }
 
   // Extract unified water distribution data from the monthly report (using report-page calculation logic)
@@ -543,19 +481,22 @@ async function loadDashboardData() {
   // Calculate percentages based on mother meter
   let concessionerPercent = 0;
   let unaccountedPercent = 0;
-  if (motherMeterConsumption > 0) {
-    concessionerPercent = clampPercent(Math.round((concessionerConsumption * 100 / motherMeterConsumption) * 10) / 10);
+  // Percentages are shares of the mother meter, so they need its reading
+  const hasMotherReading = motherMeterConsumption > 0;
+  const isMotherTooLow = hasMotherReading && unaccountedWater < 0;
+  if (hasMotherReading) {
+    concessionerPercent = Math.round((concessionerConsumption * 100 / motherMeterConsumption) * 10) / 10;
     unaccountedPercent = clampPercent(Math.round((unaccountedWater * 100 / motherMeterConsumption) * 10) / 10);
   }
 
   const motherMeterValueEl = document.getElementById('motherMeterValue');
   if (motherMeterValueEl) {
-    motherMeterValueEl.textContent = `${motherMeterConsumption.toLocaleString()} m³`;
+    motherMeterValueEl.textContent = hasMotherReading ? `${motherMeterConsumption.toLocaleString()} m³` : 'No reading yet';
   }
 
   const concessionerSegmentEl = document.getElementById('concessionerSegment');
   if (concessionerSegmentEl) {
-    concessionerSegmentEl.style.width = `${concessionerPercent}%`;
+    concessionerSegmentEl.style.width = `${clampPercent(concessionerPercent)}%`;
   }
 
   const unaccountedSegmentEl = document.getElementById('unaccountedSegment');
@@ -565,22 +506,34 @@ async function loadDashboardData() {
 
   const concessionerSegmentLabelEl = document.getElementById('concessionerSegmentLabel');
   if (concessionerSegmentLabelEl) {
-    concessionerSegmentLabelEl.textContent = `${concessionerPercent.toFixed(1)}%`;
+    concessionerSegmentLabelEl.textContent = concessionerPercent > 0 ? `${concessionerPercent.toFixed(1)}%` : '';
   }
 
   const unaccountedSegmentLabelEl = document.getElementById('unaccountedSegmentLabel');
   if (unaccountedSegmentLabelEl) {
-    unaccountedSegmentLabelEl.textContent = `${unaccountedPercent.toFixed(1)}%`;
+    unaccountedSegmentLabelEl.textContent = unaccountedPercent > 0 ? `${unaccountedPercent.toFixed(1)}%` : '';
   }
 
   const concessionerLegendValueEl = document.getElementById('concessionerLegendValue');
   if (concessionerLegendValueEl) {
-    concessionerLegendValueEl.textContent = `${concessionerConsumption.toLocaleString()} m³ (${concessionerPercent.toFixed(1)}%)`;
+    concessionerLegendValueEl.textContent = `${concessionerConsumption.toLocaleString()} m³ (${hasMotherReading ? concessionerPercent.toFixed(1) : '--'}%)`;
   }
 
   const unaccountedLegendValueEl = document.getElementById('unaccountedLegendValue');
   if (unaccountedLegendValueEl) {
-    unaccountedLegendValueEl.textContent = `${unaccountedWater.toLocaleString()} m³ (${unaccountedPercent.toFixed(1)}%)`;
+    unaccountedLegendValueEl.textContent = hasMotherReading ? `${Math.max(0, unaccountedWater).toLocaleString()} m³ (${unaccountedPercent.toFixed(1)}%)` : '-- (--%)';
+  }
+
+  const distributionWarningEl = document.getElementById('distributionWarning');
+  if (distributionWarningEl) {
+    let warning = '';
+    if (latestMonthLabel && !hasMotherReading) {
+      warning = `No mother meter reading for ${latestMonthLabel} yet.`;
+    } else if (isMotherTooLow) {
+      warning = `Customers used ${Math.abs(unaccountedWater).toLocaleString()} m³ more than the mother meter shows. Please check the readings for ${latestMonthLabel}.`;
+    }
+    distributionWarningEl.textContent = warning;
+    distributionWarningEl.hidden = !warning;
   }
 
   // Update distribution date based on the latest period end (using PeriodEnd as month basis)

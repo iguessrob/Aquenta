@@ -1,6 +1,7 @@
 -- ============================================================================
 -- AQUENTA - DATA FIXES (safe to run more than once)
 -- Back up the database first, then run 02_views.sql, then this file.
+-- Restart the API afterwards: it keeps the old rates in memory until then.
 -- If it reports duplicates, nothing is changed: remove the extra records
 -- on the website and run it again.
 -- ============================================================================

@@ -362,6 +362,24 @@ body {
 }
 
 
+.card-note {
+  font-size: 13px;
+  color: #6b7280;
+  margin-top: 4px;
+}
+
+
+.distribution-warning {
+  font-size: 14px;
+  color: #92400e;
+  background-color: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+
 .card-icon {
   border-radius: 12px;
   padding: 12px;
@@ -682,6 +700,7 @@ body {
 
 .progress-bar {
   display: flex;
+  background-color: #e5e7eb;
   height: 32px;
   border-radius: 8px;
   overflow: hidden;
