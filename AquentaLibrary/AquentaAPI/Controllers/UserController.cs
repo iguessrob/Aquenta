@@ -201,7 +201,6 @@ namespace AquentaAPI.Controllers
         public class ForgotPasswordRequest
         {
             public string Identifier { get; set; } = string.Empty;
-            public string? FrontendBaseUrl { get; set; }
         }
 
         [HttpPost("forgot-password")]
@@ -225,8 +224,8 @@ namespace AquentaAPI.Controllers
             string userName = $"{user.FirstName} {user.LastName}";
             string accountNumber = concessioner?.AccountNumber ?? "N/A";
 
-            // Use provided frontend base URL or default to current
-            string baseUrl = request.FrontendBaseUrl ?? "http://localhost:5500"; 
+            // Fixed address: never trust a base URL sent by the caller, the link carries the reset token
+            string baseUrl = "https://www.aquenta-coop.com";
             string resetLink = $"{baseUrl}/reset-password.html?token={token}";
 
             // The recipient is the admin (you)
@@ -257,8 +256,8 @@ namespace AquentaAPI.Controllers
             if (user == null)
                 return NotFound("User not found.");
 
-            // Determine default password: LastName@2026
-            string defaultPassword = $"{user.LastName}@2026";
+            // Determine default password: LastName@STB (spaces removed, same as the admin pages)
+            string defaultPassword = string.Concat($"{user.LastName}@STB".Where(ch => !char.IsWhiteSpace(ch)));
             
             // Always reset to default password as requested by the user
             string finalPassword = defaultPassword;
@@ -276,6 +275,32 @@ namespace AquentaAPI.Controllers
             }
 
             return Ok("Password has been reset successfully.");
+        }
+
+        public class ChangePasswordRequest
+        {
+            public string CurrentPassword { get; set; } = string.Empty;
+            public string NewPassword { get; set; } = string.Empty;
+        }
+
+        [HttpPut("change-password")]
+        public ActionResult ChangePassword([FromBody] ChangePasswordRequest request)
+        {
+            // The account always comes from the login token, so users can only change their own password
+            var userId = HttpContext.Items["UserId"] as int? ?? 0;
+            var user = userRepository.GetUserById(userId);
+            if (user == null || user.IsDeleted) return NotFound("User not found.");
+
+            var newPassword = request.NewPassword.Trim();
+            if (newPassword.Length < 8) return BadRequest("New password must be at least 8 characters.");
+
+            if (!BCrypt.Net.BCrypt.EnhancedVerify(request.CurrentPassword.Trim(), user.Pass))
+                return BadRequest("Current password is incorrect.");
+
+            if (!userRepository.UpdatePassword(userId, newPassword))
+                return StatusCode(500, "Failed to update password.");
+
+            return Ok("Password changed successfully.");
         }
     }
 }

@@ -40,9 +40,7 @@ namespace AquentaAPI.Controllers
         [HttpGet]
         public ActionResult GetAllCategory()
         {
-            var role = HttpContext.Items["UserRole"]?.ToString();
-            if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-
+            // Names only: customers need them on their Account page
             var categories = _cache.GetOrCreateCategories(() => categoryServices.GetAll());
             return Ok(categories);
         }

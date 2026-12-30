@@ -115,7 +115,7 @@ namespace AquentaLibrary.Repositories
             const string sql = @"
                 UPDATE tbl_user
                 SET username = @UserName,
-                    pass = @Pass,
+                    pass = COALESCE(NULLIF(@Pass, ''), pass),
                     firstname = @FirstName,
                     lastname = @LastName,
                     userrole = @UserRole,

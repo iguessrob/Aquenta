@@ -413,6 +413,34 @@ namespace AquentaLibrary.Repositories
                     return 0;
                 }
 
+                decimal balance = conn.ExecuteScalar<decimal>(
+                    @"SELECT COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00)
+                          - COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = b.billingid), 0.00), 0.00)), 0.00)
+                      FROM tbl_billing b
+                      WHERE b.concessionerid = @ConcessionerId;",
+                    new { ConcessionerId = id },
+                    transaction: tx);
+                if (balance > 0)
+                {
+                    throw new InvalidOperationException(
+                        $"This concessioner still owes PHP {balance:N2}. Settle the balance first, or set the account to Inactive.");
+                }
+
+                // Close the login too, unless another account still uses it
+                conn.Execute(
+                    @"UPDATE tbl_user u
+                      SET isdeleted = TRUE
+                      FROM tbl_concessioner c
+                      WHERE c.concessionerid = @ConcessionerId
+                        AND u.userid = c.userid
+                        AND u.userrole = 'Concessioner'
+                        AND NOT EXISTS (
+                            SELECT 1 FROM tbl_concessioner o
+                            WHERE o.userid = c.userid AND o.concessionerid <> c.concessionerid AND o.isdeleted = FALSE
+                        );",
+                    new { ConcessionerId = id },
+                    transaction: tx);
+
                 int deletedRows = conn.Execute(
                     "UPDATE tbl_concessioner SET isdeleted = TRUE WHERE concessionerid = @ConcessionerId;",
                     new { ConcessionerId = id },

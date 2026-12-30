@@ -33,9 +33,10 @@ LEFT JOIN tbl_district d ON c.districtid = d.districtid;
 -- 2. Latest billing month boundary
 CREATE OR REPLACE VIEW vw_advancedreport_latestbillingmonth AS
 SELECT
-    DATE_TRUNC('month', MAX(b.createdat))::timestamp AS monthstart,
-    (DATE_TRUNC('month', MAX(b.createdat)) + INTERVAL '1 month')::timestamp AS monthend
-FROM tbl_billing b;
+    DATE_TRUNC('month', MAX(per.periodstart))::timestamp AS monthstart,
+    (DATE_TRUNC('month', MAX(per.periodstart)) + INTERVAL '1 month')::timestamp AS monthend
+FROM tbl_billing b
+INNER JOIN tbl_period per ON per.periodid = b.periodid;
 
 -- 3. Detailed billing & consumption dataset (includes Mother Meter for water-loss / total-consumption reports)
 CREATE OR REPLACE VIEW vw_advancedreport_billingconsumptiondetail AS
@@ -128,6 +129,7 @@ FROM vw_advancedreport_billingconsumptiondetail d
 LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid;
 
 -- 6. Per-concessioner billing & aging summary
+-- Aging follows the booklet: latest billing month = current, one month before = 1-30, and so on
 CREATE OR REPLACE VIEW vw_advancedreport_concessionerbillingsummary AS
 SELECT
     d.concessionerid,
@@ -144,32 +146,33 @@ SELECT
     MIN(d.createdat) AS earliestbilldate,
     MAX(d.createdat) AS latestbilldate,
     COALESCE(SUM(CASE
-        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (CURRENT_DATE - d.createdat::date) <= 0
+        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (DATE_PART('year', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart))) * 12 + DATE_PART('month', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart)))) <= 0
         THEN GREATEST(d.billamount + d.penalty - COALESCE(p.totalpaid, 0.00), 0.00)
         ELSE 0.00
     END), 0.00) AS bucketcurrent,
     COALESCE(SUM(CASE
-        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (CURRENT_DATE - d.createdat::date) BETWEEN 1 AND 30
+        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (DATE_PART('year', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart))) * 12 + DATE_PART('month', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart)))) = 1
         THEN GREATEST(d.billamount + d.penalty - COALESCE(p.totalpaid, 0.00), 0.00)
         ELSE 0.00
     END), 0.00) AS bucket1_30,
     COALESCE(SUM(CASE
-        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (CURRENT_DATE - d.createdat::date) BETWEEN 31 AND 60
+        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (DATE_PART('year', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart))) * 12 + DATE_PART('month', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart)))) = 2
         THEN GREATEST(d.billamount + d.penalty - COALESCE(p.totalpaid, 0.00), 0.00)
         ELSE 0.00
     END), 0.00) AS bucket31_60,
     COALESCE(SUM(CASE
-        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (CURRENT_DATE - d.createdat::date) BETWEEN 61 AND 90
+        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (DATE_PART('year', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart))) * 12 + DATE_PART('month', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart)))) = 3
         THEN GREATEST(d.billamount + d.penalty - COALESCE(p.totalpaid, 0.00), 0.00)
         ELSE 0.00
     END), 0.00) AS bucket61_90,
     COALESCE(SUM(CASE
-        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (CURRENT_DATE - d.createdat::date) > 90
+        WHEN d.billstatus IN ('Unpaid', 'Overdue', 'Partial') AND (DATE_PART('year', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart))) * 12 + DATE_PART('month', AGE(lm.monthstart, DATE_TRUNC('month', d.periodstart)))) > 3
         THEN GREATEST(d.billamount + d.penalty - COALESCE(p.totalpaid, 0.00), 0.00)
         ELSE 0.00
     END), 0.00) AS bucketover90
 FROM vw_advancedreport_billingconsumptiondetail d
 LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid
+CROSS JOIN vw_advancedreport_latestbillingmonth lm
 GROUP BY d.concessionerid;
 
 -- 7. Delinquent customers detail (excludes Mother Meter)
@@ -220,11 +223,12 @@ INNER JOIN tbl_user u ON b.userid = u.userid;
 -- 9. Monthly revenue trend (excludes Mother Meter)
 CREATE OR REPLACE VIEW vw_monthlyrevenuetrend AS
 SELECT
-    EXTRACT(YEAR FROM b.createdat)::int AS year,
-    EXTRACT(MONTH FROM b.createdat)::int AS month,
+    EXTRACT(YEAR FROM per.periodstart)::int AS year,
+    EXTRACT(MONTH FROM per.periodstart)::int AS month,
     COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) AS totalbilled,
     COALESCE(SUM(ps.totalpaid), 0.00) AS totalcollected
 FROM tbl_billing b
+INNER JOIN tbl_period per ON per.periodid = b.periodid
 INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
 INNER JOIN tbl_user u ON c.userid = u.userid
 LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON b.billingid = ps.billingid
@@ -232,7 +236,7 @@ WHERE c.accountnumber NOT ILIKE '%MOTHER%'
   AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
   AND c.isdeleted = FALSE
   AND u.isdeleted = FALSE
-GROUP BY EXTRACT(YEAR FROM b.createdat), EXTRACT(MONTH FROM b.createdat);
+GROUP BY EXTRACT(YEAR FROM per.periodstart), EXTRACT(MONTH FROM per.periodstart);
 
 -- 10. Customer account base (excludes Mother Meter)
 CREATE OR REPLACE VIEW vw_customeraccountbase AS
@@ -289,10 +293,11 @@ SELECT
        AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totalactivemembers,
-    (SELECT COALESCE(SUM(b.billamount), 0.00)
+    (SELECT COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(ps.totalpaid, 0.00), 0.00)), 0.00)
      FROM tbl_billing b
      INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
      INNER JOIN tbl_user u ON c.userid = u.userid
+     LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
      WHERE b.billstatus <> 'Paid'
        AND c.accountnumber NOT ILIKE '%MOTHER%'
        AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
@@ -302,8 +307,10 @@ SELECT
      FROM tbl_billing b
      INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
      INNER JOIN tbl_user u ON c.userid = u.userid
-     WHERE EXTRACT(MONTH FROM b.createdat) = EXTRACT(MONTH FROM CURRENT_TIMESTAMP)
-       AND EXTRACT(YEAR FROM b.createdat) = EXTRACT(YEAR FROM CURRENT_TIMESTAMP)
+     INNER JOIN tbl_period per ON per.periodid = b.periodid
+     CROSS JOIN vw_advancedreport_latestbillingmonth lm
+     WHERE per.periodstart >= lm.monthstart
+       AND per.periodstart < lm.monthend
        AND c.accountnumber NOT ILIKE '%MOTHER%'
        AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
        AND c.isdeleted = FALSE
@@ -315,11 +322,14 @@ SELECT
        AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totalregistered,
-    (SELECT COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00)
+    (SELECT COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(ps.totalpaid, 0.00), 0.00)), 0.00)
      FROM tbl_billing b
      INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
      INNER JOIN tbl_user u ON c.userid = u.userid
-     WHERE b.billstatus = 'Overdue'
+     INNER JOIN tbl_period per ON per.periodid = b.periodid
+     LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
+     WHERE b.billstatus <> 'Paid'
+       AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
        AND c.accountnumber NOT ILIKE '%MOTHER%'
        AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
        AND c.isdeleted = FALSE
@@ -328,7 +338,9 @@ SELECT
      FROM tbl_billing b
      INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
      INNER JOIN tbl_user u ON c.userid = u.userid
-     WHERE b.billstatus = 'Overdue'
+     INNER JOIN tbl_period per ON per.periodid = b.periodid
+     WHERE b.billstatus <> 'Paid'
+       AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
        AND c.accountnumber NOT ILIKE '%MOTHER%'
        AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
        AND c.isdeleted = FALSE

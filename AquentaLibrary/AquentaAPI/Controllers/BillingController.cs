@@ -16,7 +16,14 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(billingServices.Add(billing));
+            try
+            {
+                return Ok(billingServices.Add(billing));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpPut]
@@ -24,7 +31,14 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(billingServices.Update(billing));
+            try
+            {
+                return Ok(billingServices.Update(billing));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpGet]
@@ -53,7 +67,14 @@ namespace AquentaAPI.Controllers
         {
             var role = HttpContext.Items["UserRole"]?.ToString();
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
-            return Ok(billingServices.Delete(id));
+            try
+            {
+                return Ok(billingServices.Delete(id));
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpGet("concessioner/{concessionerId}")]

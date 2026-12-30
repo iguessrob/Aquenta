@@ -173,6 +173,8 @@ namespace AquentaLibrary.Repositories
             using var tx = conn.BeginTransaction();
             try
             {
+                LockConcessioner(conn, tx, concessionerId);
+
                 const string unpaidSql = @"
                     SELECT
                         b.billingid AS BillingId,
@@ -189,7 +191,7 @@ namespace AquentaLibrary.Repositories
                     WHERE b.concessionerid = @ConcessionerId
                       AND b.billstatus IN ('Unpaid', 'Overdue', 'Partial')
                       AND (b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(pt.totalpaid, 0.00)) > 0
-                    ORDER BY b.billingid ASC;";
+                    ORDER BY p.periodend ASC, b.billingid ASC;";
 
                 var unpaidRows = conn.Query<UnpaidBillingRow>(
                     unpaidSql,
@@ -211,37 +213,17 @@ namespace AquentaLibrary.Repositories
                     decimal apply = Math.Min(remaining, row.Outstanding);
                     if (apply <= 0) continue;
 
-                    var existingPaymentIds = conn.Query<int>(
-                        "SELECT paymentid FROM tbl_payment WHERE billingid = @BillingId ORDER BY paymentid ASC;",
-                        new { row.BillingId },
-                        transaction: tx).ToList();
-
-                    if (existingPaymentIds.Count == 1)
-                    {
-                        conn.Execute(
-                            @"UPDATE tbl_payment
-                              SET amountpaid = @NewAmountPaid,
-                                  datepaid = NOW()
-                              WHERE paymentid = @PaymentId;",
-                            new
-                            {
-                                NewAmountPaid = row.ExistingPaid + apply,
-                                PaymentId = existingPaymentIds[0]
-                            },
-                            transaction: tx);
-                    }
-                    else
-                    {
-                        conn.Execute(
-                            @"INSERT INTO tbl_payment (billingid, amountpaid, datepaid)
-                              VALUES (@BillingId, @AmountPaid, NOW());",
-                            new
-                            {
-                                row.BillingId,
-                                AmountPaid = apply
-                            },
-                            transaction: tx);
-                    }
+                    // Always a new row, so earlier payments keep their own amount and date.
+                    // NOW() is the same for the whole transaction: rows sharing it are one payment.
+                    conn.Execute(
+                        @"INSERT INTO tbl_payment (billingid, amountpaid, datepaid)
+                          VALUES (@BillingId, @AmountPaid, NOW());",
+                        new
+                        {
+                            row.BillingId,
+                            AmountPaid = apply
+                        },
+                        transaction: tx);
 
                     string newStatus = (row.ExistingPaid + apply >= row.BillTotal) ? "Paid" : "Unpaid";
                     conn.Execute(
@@ -263,6 +245,18 @@ namespace AquentaLibrary.Repositories
             }
         }
 
+        private static void LockConcessioner(NpgsqlConnection conn, NpgsqlTransaction tx, int concessionerId)
+        {
+            // Two payments for the same customer must run one after the other
+            conn.Execute(
+                "SELECT 1 FROM tbl_concessioner WHERE concessionerid = @ConcessionerId FOR UPDATE;",
+                new { ConcessionerId = concessionerId },
+                transaction: tx);
+        }
+
+        /// <summary>
+        /// Undo only the latest payment of a concessioner (all rows it was split into).
+        /// </summary>
         public IEnumerable<dynamic> ReverseDistribution(int concessionerId)
         {
             using var conn = CreateConnection();
@@ -270,22 +264,40 @@ namespace AquentaLibrary.Repositories
             using var tx = conn.BeginTransaction();
             try
             {
-                conn.Execute(
-                    @"UPDATE tbl_payment p
-                      SET amountpaid = 0.00,
-                          datepaid = NOW()
-                      FROM tbl_billing b
-                      WHERE p.billingid = b.billingid
-                        AND b.concessionerid = @ConcessionerId;",
+                LockConcessioner(conn, tx, concessionerId);
+
+                var billingIds = conn.Query<int>(
+                    @"DELETE FROM tbl_payment
+                      WHERE paymentid IN (
+                          SELECT p.paymentid
+                          FROM tbl_payment p
+                          INNER JOIN tbl_billing b ON b.billingid = p.billingid
+                          WHERE b.concessionerid = @ConcessionerId
+                            AND p.amountpaid > 0
+                            AND p.datepaid = (
+                                SELECT MAX(p2.datepaid)
+                                FROM tbl_payment p2
+                                INNER JOIN tbl_billing b2 ON b2.billingid = p2.billingid
+                                WHERE b2.concessionerid = @ConcessionerId
+                                  AND p2.amountpaid > 0
+                            )
+                      )
+                      RETURNING billingid;",
                     new { ConcessionerId = concessionerId },
-                    transaction: tx);
+                    transaction: tx).ToArray();
+
+                if (billingIds.Length == 0)
+                {
+                    throw new InvalidOperationException("This concessioner has no payment to undo.");
+                }
 
                 conn.Execute(
-                    @"UPDATE tbl_billing
+                    @"UPDATE tbl_billing b
                       SET billstatus = 'Unpaid'
-                      WHERE concessionerid = @ConcessionerId
-                        AND billstatus IN ('Paid', 'Partial');",
-                    new { ConcessionerId = concessionerId },
+                      WHERE b.billingid = ANY(@BillingIds)
+                        AND b.billamount + COALESCE(b.penalty, 0.00)
+                            > COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = b.billingid), 0.00);",
+                    new { BillingIds = billingIds },
                     transaction: tx);
 
                 tx.Commit();

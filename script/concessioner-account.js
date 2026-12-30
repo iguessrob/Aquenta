@@ -168,33 +168,10 @@ async function handleChangePasswordSubmit(onDone) {
   showModalMessage('', '');
 
   try {
-    var accountNumber = String(currentConcessioner.accountNumber || currentConcessioner.AccountNumber || '').trim();
-    if (!accountNumber) {
-      throw new Error('Account number is missing for this concessioner.');
-    }
-
-    // Verify current password before updating.
-    await window.AquentaApiClient.post('/User/login', {
-      accountNumber: accountNumber,
-      password: currentPassword,
-    });
-
-    var userId = currentConcessioner.userId || currentConcessioner.UserId;
-    if (!userId) {
-      throw new Error('User ID is missing for this concessioner.');
-    }
-
-    var user = await window.AquentaApiClient.get('/User/' + userId);
-
-    await window.AquentaApiClient.put('/User', {
-      userId: user.userId || user.UserId || userId,
-      userName: user.userName || user.UserName,
-      pass: newPassword,
-      firstName: user.firstName || user.FirstName,
-      lastName: user.lastName || user.LastName,
-      userRole: user.userRole || user.UserRole || 'Concessioner',
-      createdAt: user.createdAt || user.CreatedAt || new Date().toISOString(),
-      isDeleted: Boolean(user.isDeleted || user.IsDeleted),
+    // The server checks the current password and updates the logged-in user only.
+    await window.AquentaApiClient.put('/User/change-password', {
+      currentPassword: currentPassword,
+      newPassword: newPassword,
     });
 
     if (typeof onDone === 'function') onDone();

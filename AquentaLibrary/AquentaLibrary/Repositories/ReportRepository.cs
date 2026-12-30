@@ -41,8 +41,9 @@ namespace AquentaLibrary.Repositories
                 FROM tbl_billing b
                 INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
                 INNER JOIN tbl_user u ON u.userid = c.userid
-                WHERE b.createdat >= @StartDate
-                  AND b.createdat < @EndDate
+                INNER JOIN tbl_period per ON per.periodid = b.periodid
+                WHERE per.periodstart >= @StartDate
+                  AND per.periodstart < @EndDate
                   AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
                   AND c.accountnumber NOT ILIKE '%MOTHER%'
                   AND c.isdeleted = FALSE
@@ -55,7 +56,7 @@ namespace AquentaLibrary.Repositories
         public decimal GetPendingCollections()
         {
             const string sql = @"
-                SELECT COALESCE(SUM(b.billamount), 0.00)
+                SELECT COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00), 0.00)), 0.00)
                 FROM tbl_billing b
                 INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
                 INNER JOIN tbl_user u ON u.userid = c.userid
@@ -198,7 +199,7 @@ namespace AquentaLibrary.Repositories
             const string sql = @"
                 SELECT
                     COUNT(b.billingid)::int AS ""UnpaidBillsCount"",
-                    COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) AS ""TotalUnpaidAmount""
+                    COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00), 0.00)), 0.00) AS ""TotalUnpaidAmount""
                 FROM tbl_billing b
                 INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
                 WHERE b.billstatus IN ('Unpaid', 'Overdue', 'Partial')
@@ -213,10 +214,13 @@ namespace AquentaLibrary.Repositories
             const string sql = @"
                 SELECT
                     COUNT(b.billingid)::int AS ""OverdueBillsCount"",
-                    COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) AS ""TotalOverdueAmount""
+                    COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00), 0.00)), 0.00) AS ""TotalOverdueAmount""
                 FROM tbl_billing b
                 INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
-                WHERE b.billstatus = 'Overdue'
+                INNER JOIN tbl_period per ON per.periodid = b.periodid
+                WHERE b.billstatus <> 'Paid'
+                  -- Due on the 20th of the month after the billing month
+                  AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
                   AND c.isdeleted = FALSE;";
 
             using var conn = CreateConnection();
@@ -291,8 +295,8 @@ namespace AquentaLibrary.Repositories
                     ROUND(AVG(d.consumption::numeric), 2) AS ""AvgConsumption""
                 FROM vw_advancedreport_billingconsumptiondetail d
                 CROSS JOIN vw_advancedreport_latestbillingmonth lm
-                WHERE d.createdat >= lm.monthstart
-                  AND d.createdat < lm.monthend
+                WHERE d.periodstart >= lm.monthstart
+                  AND d.periodstart < lm.monthend
                   AND d.accountnumber NOT ILIKE '%MOTHER%'
                   AND UPPER(BTRIM(COALESCE(d.firstname, ''))) <> 'MOTHER METER'
                 GROUP BY d.districtid, d.districtname
@@ -410,16 +414,16 @@ namespace AquentaLibrary.Repositories
         {
             const string sql = @"
                 SELECT
-                    MAKE_DATE(@Year, EXTRACT(MONTH FROM r.createdat)::int, 1) AS ""Month"",
+                    MAKE_DATE(@Year, EXTRACT(MONTH FROM r.periodstart)::int, 1) AS ""Month"",
                     COUNT(DISTINCT r.billingid)::int AS ""TotalBillings"",
                     COALESCE(SUM(r.billamount), 0.00) AS ""TotalBillAmount"",
                     COALESCE(SUM(r.penalty), 0.00) AS ""TotalPenalty"",
                     COALESCE(SUM(r.totalpaid), 0.00) AS ""TotalPaymentCollected"",
-                    COALESCE(SUM(r.billamount), 0.00) - COALESCE(SUM(r.totalpaid), 0.00) AS ""OutstandingAmount""
+                    COALESCE(SUM(r.billamount + r.penalty), 0.00) - COALESCE(SUM(r.totalpaid), 0.00) AS ""OutstandingAmount""
                 FROM vw_advancedreport_billingreportbase r
-                WHERE EXTRACT(YEAR FROM r.createdat) = @Year
-                GROUP BY EXTRACT(MONTH FROM r.createdat)
-                ORDER BY EXTRACT(MONTH FROM r.createdat);";
+                WHERE EXTRACT(YEAR FROM r.periodstart) = @Year
+                GROUP BY EXTRACT(MONTH FROM r.periodstart)
+                ORDER BY EXTRACT(MONTH FROM r.periodstart);";
 
             using var conn = CreateConnection();
             return conn.Query<dynamic>(sql, new { Year = year });
@@ -429,12 +433,12 @@ namespace AquentaLibrary.Repositories
         {
             const string sql = @"
                 SELECT
-                    EXTRACT(MONTH FROM d.createdat)::int AS ""MonthIndex"",
+                    EXTRACT(MONTH FROM d.periodstart)::int AS ""MonthIndex"",
                     COALESCE(SUM(d.consumption), 0)::int AS ""TotalConsumption""
                 FROM vw_advancedreport_billingconsumptiondetail d
-                WHERE EXTRACT(YEAR FROM d.createdat) = @Year
-                GROUP BY EXTRACT(MONTH FROM d.createdat)
-                ORDER BY EXTRACT(MONTH FROM d.createdat);";
+                WHERE EXTRACT(YEAR FROM d.periodstart) = @Year
+                GROUP BY EXTRACT(MONTH FROM d.periodstart)
+                ORDER BY EXTRACT(MONTH FROM d.periodstart);";
 
             using var conn = CreateConnection();
             return conn.Query<dynamic>(sql, new { Year = year });

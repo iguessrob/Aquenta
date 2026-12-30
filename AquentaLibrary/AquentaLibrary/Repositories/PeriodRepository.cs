@@ -8,6 +8,16 @@ namespace AquentaLibrary.Repositories
     {
         public bool AddPeriod(PeriodModel period)
         {
+            using (var conn = CreateConnection())
+            {
+                bool exists = conn.ExecuteScalar<bool>(
+                    "SELECT EXISTS (SELECT 1 FROM tbl_period WHERE DATE_TRUNC('month', periodstart) = DATE_TRUNC('month', @PeriodStart::timestamp));",
+                    new { period.PeriodStart });
+                if (exists)
+                {
+                    throw new System.InvalidOperationException("This month already exists.");
+                }
+            }
             return Add(period);
         }
 

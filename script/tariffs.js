@@ -19,13 +19,7 @@ function getApi() {
   return window.AquentaApiClient;
 }
 
-function showNotification(message, type = 'info') {
-  if (window.showNotification) {
-    window.showNotification(message, type);
-  } else {
-    alert(message);
-  }
-}
+// showNotification comes from admin-topbar.js
 
 function toNumber(val, fallback = 0) {
   const n = Number(val);
