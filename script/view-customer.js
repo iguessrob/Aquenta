@@ -444,10 +444,28 @@
   if (cancelResetBtn) cancelResetBtn.addEventListener('click', closeResetModal);
   
   if (confirmResetBtn) {
-    confirmResetBtn.addEventListener('click', () => {
-      // In a real app, this would call an API endpoint to reset the password
-      alert('Password has been successfully reset. The concessioner will be notified.');
-      closeResetModal();
+    confirmResetBtn.addEventListener('click', async () => {
+      confirmResetBtn.disabled = true;
+      try {
+        const api = window.AquentaApiClient;
+        const customer = (await api.get('/Concessioner') || []).find((c) => toNumber(c.concessionerId, 0) === toNumber(concessionerId, 0));
+        const user = customer ? await api.get(`/User/${customer.userId}`) : null;
+        const lastName = String(user?.lastName || '').replace(/\s+/g, '');
+        if (!lastName) throw new Error('This customer has no last name on record.');
+
+        // Default password: LastName@STB without spaces
+        const newPassword = `${lastName}@STB`;
+        const saved = await api.put('/User', { ...user, pass: newPassword });
+        if (!saved) throw new Error('The password was not changed.');
+
+        closeResetModal();
+        window.showNotification(`Password reset to ${newPassword}. Please tell the customer.`, 'success');
+      } catch (error) {
+        console.error('Reset password failed:', error);
+        window.showNotification('Failed to reset password: ' + (error.message || 'Unknown error'), 'error');
+      } finally {
+        confirmResetBtn.disabled = false;
+      }
     });
   }
 
