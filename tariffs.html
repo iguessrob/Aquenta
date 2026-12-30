@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AQUENTA - Tariffs</title>
   <link rel="stylesheet" href="styles/global.css">
-  <link rel="stylesheet" href="styles/tariffs.css">
+  <link rel="stylesheet" href="styles/tariffs.css?v=20261230-1">
   <link rel="stylesheet" href="styles/topbar-global.css">
   <link rel="icon" type="image/png" href="assets/images/Aquenta_logo.png">
+  <script src="script/text-size.js?v=20261230-1"></script>
 </head>
 <body>
   <!-- Notification Container -->
@@ -149,7 +150,7 @@
             <div class="version-controls-row">
               <div class="version-selector-group">
                 <div class="version-selector-label-wrap">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="version-clock-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="version-clock-icon">
                     <circle cx="12" cy="12" r="10"></circle>
                     <polyline points="12 6 12 12 16 14"></polyline>
                   </svg>
@@ -181,18 +182,17 @@
                     </button>
                   </div>
                 </div>
+                <div class="current-version-chip" id="currentVersionBadge">CURRENT VERSION</div>
               </div>
 
               <button id="openCreateVersionBtn" class="create-version-btn" type="button">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
                   <line x1="5" y1="12" x2="19" y2="12"></line>
                 </svg>
                 <span>Create New Version</span>
               </button>
             </div>
-
-            <div class="current-version-chip" id="currentVersionBadge">CURRENT VERSION</div>
           </section>
 
           <!-- Residential Tariff Section -->
@@ -436,7 +436,7 @@
   <!-- SECURITY GUARD: Validate session before rendering page content -->
   <script src="/script/admin-security-guard.js"></script>
   <script src="/script/api-client.js"></script>
-  <script src="/script/admin-topbar.js"></script>
+  <script src="/script/admin-topbar.js?v=20261230-1"></script>
   <script src="/script/tariffs.js"></script>
 </body>
 </html>

@@ -11,6 +11,10 @@ namespace AquentaAPI.Controllers
     [Route("[controller]")] // Fallback in case /api is stripped
     public class UserController : ControllerBase
     {
+        // "N/A" means there is no last name to show
+        private static string DisplayName(string? firstName, string? lastName) =>
+            string.Equals(lastName?.Trim(), "N/A", StringComparison.OrdinalIgnoreCase) ? $"{firstName}".Trim() : $"{firstName} {lastName}".Trim();
+
         private readonly UserServices userServices = new UserServices();
         private readonly ConcessionerServices concessionerServices = new ConcessionerServices();
         private readonly TokenService tokenService = new TokenService();
@@ -132,6 +136,25 @@ namespace AquentaAPI.Controllers
             });
         }
 
+        // Admins can change everything, so they choose their own password instead of the default one
+        private string? CheckNewAdmin(UserModel user)
+        {
+            user.UserRole = "Admin";
+            user.FirstName = user.FirstName?.Trim();
+            user.LastName = user.LastName?.Trim();
+            user.UserName = user.UserName?.Trim();
+            user.Pass = user.Pass?.Trim();
+
+            if (string.IsNullOrEmpty(user.FirstName) || string.IsNullOrEmpty(user.LastName)) return "First name and last name are required.";
+            if (string.IsNullOrEmpty(user.UserName) || user.UserName.Any(char.IsWhiteSpace)) return "Username is required and cannot contain spaces.";
+            if (user.FirstName.Length > 50 || user.LastName.Length > 50 || user.UserName.Length > 50) return "Names and username can have up to 50 characters.";
+            if (string.IsNullOrEmpty(user.Pass) || user.Pass.Length < 8) return "Password must be at least 8 characters.";
+            if (user.Pass.EndsWith("@STB", StringComparison.OrdinalIgnoreCase)) return "Please choose a password that does not end in @STB. That is the default for customers and is easy to guess.";
+            if (userServices.GetAll().Any(u => !u.IsDeleted && string.Equals((u.UserName ?? string.Empty).Trim(), user.UserName, StringComparison.OrdinalIgnoreCase)))
+                return "That username is already used. Please choose another one.";
+            return null;
+        }
+
         [HttpPost]
         public ActionResult<bool> AddUser([FromBody] UserModel user)
         {
@@ -139,6 +162,11 @@ namespace AquentaAPI.Controllers
             if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
 
             if (user == null) return BadRequest("User data is required.");
+            if (string.Equals(user.UserRole?.Trim(), "Admin", StringComparison.OrdinalIgnoreCase))
+            {
+                var problem = CheckNewAdmin(user);
+                if (problem != null) return BadRequest(problem);
+            }
             var result = userServices.Add(user);
             return Ok(result);
         }
@@ -221,7 +249,7 @@ namespace AquentaAPI.Controllers
             
             // Get user's details for the admin email
             var concessioner = concessionerServices.GetAll().FirstOrDefault(c => c.UserId == user.UserId);
-            string userName = $"{user.FirstName} {user.LastName}";
+            string userName = DisplayName(user.FirstName, user.LastName);
             string accountNumber = concessioner?.AccountNumber ?? "N/A";
 
             // Fixed address: never trust a base URL sent by the caller, the link carries the reset token
@@ -270,7 +298,7 @@ namespace AquentaAPI.Controllers
             var concessioner = concessionerServices.GetAll().FirstOrDefault(c => c.UserId == userId);
             if (concessioner != null && !string.IsNullOrEmpty(concessioner.EmailAddress))
             {
-                string fullName = $"{user.FirstName} {user.LastName}";
+                string fullName = DisplayName(user.FirstName, user.LastName);
                 await _emailService.SendPasswordResetConfirmationEmail(concessioner.EmailAddress, fullName, finalPassword);
             }
 

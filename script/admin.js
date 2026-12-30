@@ -135,16 +135,7 @@ function resolveBillingDate(item, periodById) {
 }
 
 function isMotherMeterConcessioner(item) {
-  const firstName = String(item.firstName ?? item.FirstName ?? '').trim().toUpperCase();
-  const fullName = String(item.fullName ?? item.FullName ?? '').trim().toUpperCase();
-  const accountNumber = String(item.accountNumber ?? item.AccountNumber ?? '').trim().toUpperCase();
-  const meterNumber = String(item.meterNumber ?? item.MeterNumber ?? '').trim().toUpperCase();
-
-  const isMotherName = fullName.includes('MOTHER');
-  const isMotherAccount = accountNumber.includes('MOTHER');
-  const isMotherMeter = meterNumber.includes('MOTHER');
-
-  return isMotherName || isMotherAccount || isMotherMeter;
+  return (item.accountType ?? item.AccountType) === 'Mother Meter';
 }
 
 function getLatestPeriodId(periodList, billingList) {
@@ -450,8 +441,6 @@ async function loadDashboardData() {
 
   monthlyData = fallbackMetrics.monthlyDataForSelectedYear;
 
-  updateChartFooterVisibility();
-
   const waterConsumedElement = document.querySelector('.summary-card:nth-of-type(3) .card-value');
   if (waterConsumedElement) {
     // Same figure as the Water Distribution panel, so the two always agree
@@ -556,24 +545,6 @@ async function loadDashboardData() {
     updateChartWidth();
   }
 }
-
-function updateChartFooterVisibility() {
-  const chartTotal = document.querySelector('.chart-total');
-  if (!chartTotal) {
-    return;
-  }
-
-  const hasNonZeroData = monthlyData.some((item) => {
-    return (
-      toNumber(item.totalAccountReceivable) > 0 ||
-      toNumber(item.collection) > 0 ||
-      toNumber(item.balance) > 0
-    );
-  });
-
-  chartTotal.style.display = hasNonZeroData ? '' : 'none';
-}
-
 
 // DOM Elements
 const sidebar = document.getElementById('sidebar');

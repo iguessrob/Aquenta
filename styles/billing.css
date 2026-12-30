@@ -533,7 +533,7 @@ body {
 .billing-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 960px;
+  min-width: calc(960px * var(--text-scale, 1));
   background: #fff;
   table-layout: fixed;
 }
@@ -1262,7 +1262,7 @@ body {
   }
 
   .billing-table {
-    min-width: 820px;
+    min-width: calc(820px * var(--text-scale, 1));
   }
 
   .billing-actions {

@@ -37,6 +37,24 @@ namespace AquentaLibrary.Repositories
 
         private const decimal LateFee = 200.00m;
 
+        /// <summary>
+        /// The mother meter only tracks water, so its readings are saved without any charge.
+        /// </summary>
+        private static void ClearMotherMeterCharges(NpgsqlConnection conn, NpgsqlTransaction? tx, BillingModel billing)
+        {
+            bool isMotherMeter = conn.ExecuteScalar<bool>(@"
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM tbl_concessioner c
+                    WHERE c.concessionerid = @ConcessionerID
+                      AND c.accounttype = 'Mother Meter'
+                );", new { billing.ConcessionerID }, tx);
+            if (!isMotherMeter) return;
+
+            billing.BillAmount = 0;
+            billing.Penalty = 0;
+        }
+
         private static void ValidateReadings(BillingModel billing)
         {
             if (billing.PrevReading < 0 || billing.CurrentReading < 0)
@@ -202,6 +220,7 @@ namespace AquentaLibrary.Repositories
                 throw new InvalidOperationException("This concessioner already has a bill for this month. Refresh the page and edit it instead.");
             }
 
+            ClearMotherMeterCharges(conn, tx, billing);
             var penalty = billing.Penalty;
             if (penalty == 0 && billing.BillAmount > 0)
             {
@@ -247,6 +266,8 @@ namespace AquentaLibrary.Repositories
             ValidateReadings(billing);
 
             using var conn = CreateConnection();
+            conn.Open();
+            ClearMotherMeterCharges(conn, null, billing);
             return conn.Execute(sql, new
             {
                 billing.BillingId,
@@ -289,8 +310,7 @@ namespace AquentaLibrary.Repositories
                     ORDER BY p.periodend DESC, b2.createdat DESC
                     LIMIT 1
                 )
-                AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
-                AND c.accountnumber NOT ILIKE '%MOTHER%'
+                AND c.accounttype <> 'Mother Meter'
                 AND c.isdeleted = FALSE
                 AND u.isdeleted = FALSE;";
 

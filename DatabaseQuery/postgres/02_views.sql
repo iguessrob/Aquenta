@@ -5,6 +5,27 @@
 
 BEGIN;
 
+-- 0. Account type: added once, and the existing mother meter is marked at the same time
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'tbl_concessioner' AND column_name = 'accounttype'
+    ) THEN
+        ALTER TABLE tbl_concessioner
+            ADD COLUMN accounttype VARCHAR(20) NOT NULL DEFAULT 'Concessioner'
+            CONSTRAINT ck_tbl_concessioner_accounttype CHECK (accounttype IN ('Concessioner', 'Mother Meter'));
+
+        UPDATE tbl_concessioner c
+        SET accounttype = 'Mother Meter'
+        FROM tbl_user u
+        WHERE u.userid = c.userid
+          AND (UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER'
+               OR c.accountnumber ILIKE '%MOTHER%'
+               OR c.meternumber ILIKE '%MOTHER%');
+    END IF;
+END $$;
+
 -- 1. Concessioner ordering view (Purok 1..7 numeric sort, fallback 9999)
 CREATE OR REPLACE VIEW vw_concessionerordered AS
 SELECT
@@ -26,7 +47,8 @@ SELECT
         WHEN UPPER(BTRIM(COALESCE(d.districtname, ''))) ~ '^PUROK [0-9]+$'
             THEN CAST(SUBSTRING(UPPER(BTRIM(d.districtname)) FROM '^PUROK ([0-9]+)$') AS INT)
         ELSE 9999
-    END AS sortdistrictorder
+    END AS sortdistrictorder,
+    c.accounttype
 FROM tbl_concessioner c
 LEFT JOIN tbl_district d ON c.districtid = d.districtid;
 
@@ -71,7 +93,8 @@ SELECT
     u.lastname,
     per.periodstart,
     per.periodend,
-    c.isdeleted
+    c.isdeleted,
+    c.accounttype
 FROM tbl_billing b
 INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
 INNER JOIN tbl_user u ON c.userid = u.userid
@@ -124,7 +147,8 @@ SELECT
     d.periodend,
     COALESCE(p.totalpaid, 0.00) AS totalpaid,
     COALESCE(p.paymentcount, 0)::int AS paymentcount,
-    SUM(d.billamount) OVER (PARTITION BY d.concessionerid) AS totalbillsbyconcessioner
+    SUM(d.billamount) OVER (PARTITION BY d.concessionerid) AS totalbillsbyconcessioner,
+    d.accounttype
 FROM vw_advancedreport_billingconsumptiondetail d
 LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid;
 
@@ -199,8 +223,7 @@ LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid
 LEFT JOIN vw_advancedreport_concessionerbillingsummary s ON d.concessionerid = s.concessionerid
 WHERE d.billstatus IN ('Unpaid', 'Overdue', 'Partial')
   AND d.isdeleted = FALSE
-  AND d.accountnumber NOT ILIKE '%MOTHER%'
-  AND UPPER(BTRIM(COALESCE(d.firstname, ''))) <> 'MOTHER METER'
+  AND d.accounttype <> 'Mother Meter'
   AND (
       d.concessionerstatus = 'Delinquent'
       OR d.billstatus = 'Overdue'
@@ -215,7 +238,7 @@ SELECT
     p.amountpaid,
     p.datepaid,
     b.userid,
-    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS collectorname,
+    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(u.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS collectorname,
     b.billstatus
 FROM tbl_payment p
 INNER JOIN tbl_billing b ON p.billingid = b.billingid
@@ -233,8 +256,7 @@ INNER JOIN tbl_period per ON per.periodid = b.periodid
 INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
 INNER JOIN tbl_user u ON c.userid = u.userid
 LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON b.billingid = ps.billingid
-WHERE c.accountnumber NOT ILIKE '%MOTHER%'
-  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+WHERE c.accounttype <> 'Mother Meter'
 GROUP BY EXTRACT(YEAR FROM per.periodstart), EXTRACT(MONTH FROM per.periodstart);
 
 -- 10. Customer account base (excludes Mother Meter)
@@ -242,15 +264,14 @@ CREATE OR REPLACE VIEW vw_customeraccountbase AS
 SELECT
     c.concessionerid,
     c.accountnumber,
-    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS fullname,
+    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(u.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS fullname,
     COALESCE(SUM(b.currentreading - b.prevreading), 0)::int AS lifetimeconsumption,
     COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) - COALESCE(SUM(ps.totalpaid), 0.00) AS remainingbalance
 FROM tbl_concessioner c
 INNER JOIN tbl_user u ON c.userid = u.userid
 LEFT JOIN tbl_billing b ON c.concessionerid = b.concessionerid
 LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON b.billingid = ps.billingid
-WHERE c.accountnumber NOT ILIKE '%MOTHER%'
-  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+WHERE c.accounttype <> 'Mother Meter'
   AND c.isdeleted = FALSE
   AND u.isdeleted = FALSE
 GROUP BY c.concessionerid, c.accountnumber, u.firstname, u.lastname;
@@ -264,15 +285,13 @@ SELECT
         WHEN c.status = 'Active'
          AND c.isdeleted = FALSE
          AND u.isdeleted = FALSE
-         AND c.accountnumber NOT ILIKE '%MOTHER%'
-         AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+         AND c.accounttype <> 'Mother Meter'
         THEN c.concessionerid
     END)::int AS activecount,
     COUNT(DISTINCT CASE
         WHEN c.isdeleted = FALSE
          AND u.isdeleted = FALSE
-         AND c.accountnumber NOT ILIKE '%MOTHER%'
-         AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+         AND c.accounttype <> 'Mother Meter'
         THEN b.billingid
     END)::int AS readingscompleted
 FROM tbl_district d
@@ -288,8 +307,7 @@ SELECT
      FROM tbl_concessioner c
      INNER JOIN tbl_user u ON c.userid = u.userid
      WHERE c.status = 'Active'
-       AND c.accountnumber NOT ILIKE '%MOTHER%'
-       AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+       AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totalactivemembers,
     (SELECT COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(ps.totalpaid, 0.00), 0.00)), 0.00)
@@ -298,8 +316,7 @@ SELECT
      INNER JOIN tbl_user u ON c.userid = u.userid
      LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
      WHERE b.billstatus <> 'Paid'
-       AND c.accountnumber NOT ILIKE '%MOTHER%'
-       AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+       AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totalpendingcollections,
     (SELECT COALESCE(SUM(b.currentreading - b.prevreading), 0)::int
@@ -310,15 +327,13 @@ SELECT
      CROSS JOIN vw_advancedreport_latestbillingmonth lm
      WHERE per.periodstart >= lm.monthstart
        AND per.periodstart < lm.monthend
-       AND c.accountnumber NOT ILIKE '%MOTHER%'
-       AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+       AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS currentmonthconsumption,
     (SELECT COUNT(*)::int
      FROM tbl_concessioner c
      INNER JOIN tbl_user u ON c.userid = u.userid
-     WHERE c.accountnumber NOT ILIKE '%MOTHER%'
-       AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+     WHERE c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totalregistered,
     (SELECT COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(ps.totalpaid, 0.00), 0.00)), 0.00)
@@ -329,8 +344,7 @@ SELECT
      LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
      WHERE b.billstatus <> 'Paid'
        AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
-       AND c.accountnumber NOT ILIKE '%MOTHER%'
-       AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+       AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totaloverdueamount,
     (SELECT COUNT(DISTINCT b.concessionerid)::int
@@ -340,8 +354,7 @@ SELECT
      INNER JOIN tbl_period per ON per.periodid = b.periodid
      WHERE b.billstatus <> 'Paid'
        AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
-       AND c.accountnumber NOT ILIKE '%MOTHER%'
-       AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+       AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS overdueconcessionercount;
 
@@ -367,8 +380,7 @@ WITH arrear_rows AS (
     WHERE c.isdeleted = FALSE
       AND u.isdeleted = FALSE
       AND b.billstatus IN ('Unpaid', 'Overdue', 'Partial')
-      AND c.accountnumber NOT ILIKE '%MOTHER%'
-      AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+      AND c.accounttype <> 'Mother Meter'
 )
 SELECT
     concessionerid,
@@ -393,8 +405,7 @@ SELECT
     COUNT(CASE
         WHEN c.isdeleted = FALSE
          AND u.isdeleted = FALSE
-         AND c.accountnumber NOT ILIKE '%MOTHER%'
-         AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+         AND c.accounttype <> 'Mother Meter'
         THEN c.concessionerid
     END)::int AS totalcustomers
 FROM tbl_membership m
@@ -407,7 +418,7 @@ CREATE OR REPLACE VIEW vw_highriskcollection AS
 SELECT
     c.concessionerid,
     c.accountnumber,
-    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS fullname,
+    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(u.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS fullname,
     u.firstname,
     u.lastname,
     d.districtname,
@@ -427,8 +438,7 @@ LEFT JOIN tbl_membership m ON c.membershipid = m.membershipid
 INNER JOIN vw_advancedreport_concessionerbillingsummary s ON c.concessionerid = s.concessionerid
 WHERE c.isdeleted = FALSE
   AND u.isdeleted = FALSE
-  AND c.accountnumber NOT ILIKE '%MOTHER%'
-  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+  AND c.accounttype <> 'Mother Meter'
   AND s.totaloutstanding > 0;
 
 -- 16. Disconnection queue (3+ unpaid/overdue months, excludes Mother Meter)
@@ -436,7 +446,7 @@ CREATE OR REPLACE VIEW vw_disconnectionqueue AS
 SELECT
     c.concessionerid,
     c.accountnumber,
-    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS fullname,
+    BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(u.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS fullname,
     COUNT(b.billingid)::int AS overduemonths,
     COALESCE(SUM(GREATEST(b.billamount + COALESCE(b.penalty, 0.00) - COALESCE(ps.totalpaid, 0.00), 0.00)), 0.00) AS totaloutstanding
 FROM tbl_concessioner c
@@ -444,8 +454,7 @@ INNER JOIN tbl_user u ON c.userid = u.userid
 INNER JOIN tbl_billing b ON c.concessionerid = b.concessionerid
 LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
 WHERE b.billstatus IN ('Unpaid', 'Overdue', 'Partial')
-  AND c.accountnumber NOT ILIKE '%MOTHER%'
-  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER'
+  AND c.accounttype <> 'Mother Meter'
   AND c.isdeleted = FALSE
   AND u.isdeleted = FALSE
 GROUP BY c.concessionerid, c.accountnumber, u.firstname, u.lastname

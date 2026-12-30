@@ -36,7 +36,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE isdeleted = FALSE
                 ORDER BY sortdistrictorder, accountorder, concessionerid;";
@@ -61,7 +62,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE status = 'Active'
                   AND isdeleted = FALSE
@@ -87,7 +89,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM tbl_concessioner
                 WHERE concessionerid = @ConcessionerId
                   AND isdeleted = FALSE;";
@@ -112,7 +115,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE status = @Status
                   AND isdeleted = FALSE
@@ -138,7 +142,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE districtid = @DistrictId
                   AND isdeleted = FALSE
@@ -164,7 +169,8 @@ namespace AquentaLibrary.Repositories
                     contactnumber,
                     emailaddress,
                     status,
-                    isdeleted
+                    isdeleted,
+                    accounttype
                 FROM vw_concessionerordered
                 WHERE userid = @UserId
                   AND isdeleted = FALSE
@@ -181,11 +187,17 @@ namespace AquentaLibrary.Repositories
                 throw new InvalidOperationException("AccountOrder must be a positive whole number.");
             }
 
+            if (concessioner.AccountType != "Concessioner" && concessioner.AccountType != "Mother Meter")
+            {
+                throw new InvalidOperationException("Account type must be Concessioner or Mother Meter.");
+            }
+
             using var conn = CreateConnection();
             conn.Open();
             using var tx = conn.BeginTransaction();
             try
             {
+                LockAccountOrder(conn, tx);
                 var duplicateExists = conn.ExecuteScalar<bool>(
                     @"SELECT EXISTS (
                           SELECT 1
@@ -213,11 +225,11 @@ namespace AquentaLibrary.Repositories
                 var newId = conn.QuerySingle<int>(
                     @"INSERT INTO tbl_concessioner (
                           userid, categoryid, membershipid, districtid, accountnumber, accountorder,
-                          meternumber, address, contactnumber, emailaddress, status, isdeleted
+                          meternumber, address, contactnumber, emailaddress, status, isdeleted, accounttype
                       )
                       VALUES (
                           @UserId, @CategoryId, @MembershipId, @DistrictId, @AccountNumber, @AccountOrder,
-                          @MeterNumber, @Address, @ContactNumber, @EmailAddress, @Status, FALSE
+                          @MeterNumber, @Address, @ContactNumber, @EmailAddress, @Status, FALSE, @AccountType
                       )
                       RETURNING concessionerid;",
                     new
@@ -232,9 +244,13 @@ namespace AquentaLibrary.Repositories
                         Address = concessioner.Address ?? string.Empty,
                         ContactNumber = concessioner.ContactNumber ?? string.Empty,
                         concessioner.EmailAddress,
-                        concessioner.Status
+                        concessioner.Status,
+                        concessioner.AccountType
                     },
                     transaction: tx);
+
+                // A number past the end of the list becomes the next free one
+                ResequenceDistrict(conn, tx, concessioner.DistrictId);
 
                 tx.Commit();
                 return newId;
@@ -258,6 +274,7 @@ namespace AquentaLibrary.Repositories
             using var tx = conn.BeginTransaction();
             try
             {
+                LockAccountOrder(conn, tx);
                 var current = conn.QueryFirstOrDefault<(int DistrictId, int AccountOrder)?>(
                     @"SELECT districtid, accountorder
                       FROM tbl_concessioner
@@ -369,6 +386,14 @@ namespace AquentaLibrary.Repositories
             }
         }
 
+        /// <summary>
+        /// One account order change at a time, so two admins can never give out the same number.
+        /// </summary>
+        private static void LockAccountOrder(NpgsqlConnection conn, NpgsqlTransaction tx)
+        {
+            conn.Execute("SELECT pg_advisory_xact_lock(724001);", transaction: tx);
+        }
+
         private static void ResequenceDistrict(NpgsqlConnection conn, NpgsqlTransaction tx, int districtId)
         {
             const string sql = @"
@@ -399,6 +424,7 @@ namespace AquentaLibrary.Repositories
             using var tx = conn.BeginTransaction();
             try
             {
+                LockAccountOrder(conn, tx);
                 var target = conn.QueryFirstOrDefault<(int DistrictId, int AccountOrder)?>(
                     @"SELECT districtid, accountorder
                       FROM tbl_concessioner
@@ -465,7 +491,13 @@ namespace AquentaLibrary.Repositories
 
         public int GetTotalConcessioners()
         {
-            const string sql = "SELECT COUNT(concessionerid)::int FROM tbl_concessioner WHERE isdeleted = FALSE;";
+            // The mother meter only tracks water, so it is not counted as a customer
+            const string sql = @"
+                SELECT COUNT(c.concessionerid)::int
+                FROM tbl_concessioner c
+                INNER JOIN tbl_user u ON u.userid = c.userid
+                WHERE c.isdeleted = FALSE
+                  AND c.accounttype <> 'Mother Meter';";
             using var conn = CreateConnection();
             return conn.QuerySingle<int>(sql);
         }

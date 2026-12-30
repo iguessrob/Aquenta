@@ -106,8 +106,14 @@ function formatPeriodCover(period) {
   return `${toShort(start)} - ${toShort(end)}`;
 }
 
+// The mother meter only tracks water; it is never billed or paid
+function isMotherMeterConcessioner(concessioner) {
+  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
+}
+
 function getConcessionerDisplayName(concessioner, user) {
-  const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim();
+  // "N/A" means there is no last name to show
+  const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim().replace(/^n\/a$/i, '');
   const firstName = String(pick(user, ['firstName', 'FirstName'], '')).trim();
 
   if (lastName || firstName) {
@@ -358,6 +364,7 @@ function buildPaymentRows(periodFilter = 0) {
 
   return concessionerCache
     .filter(c => {
+      if (isMotherMeterConcessioner(c)) return false;
       const status = String(pick(c, ['status', 'Status'], '')).trim().toLowerCase();
       return status === '' || status === 'active'
         || owing.has(toNumber(pick(c, ['concessionerId', 'ConcessionerId', 'concessionerID', 'ConcessionerID'], 0), 0));

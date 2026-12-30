@@ -129,6 +129,20 @@
     };
   };
 
+  // Scrolling over a selected number field moves the page, never the number
+  document.addEventListener('wheel', (event) => {
+    const field = event.target;
+    if (field !== document.activeElement || field.type !== 'number') return;
+    event.preventDefault();
+
+    let area = field.parentElement;
+    while (area && !(area.scrollHeight > area.clientHeight && /auto|scroll/.test(getComputedStyle(area).overflowY))) {
+      area = area.parentElement;
+    }
+    const distance = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+    (area || window).scrollBy(0, distance);
+  }, { passive: false });
+
   function setupAdminDropdown() {
     const infoBtn = document.getElementById('adminInfoBtn');
     const dropdown = document.getElementById('adminDropdown');
@@ -141,7 +155,7 @@
 
       const editorLink = document.createElement('a');
       editorLink.className = 'profile-dropdown-item';
-      editorLink.href = 'landing-page-editor.html';
+      editorLink.href = '/landing-page-editor.html';
       editorLink.dataset.adminLink = 'landing-page-editor';
       editorLink.innerHTML = `
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

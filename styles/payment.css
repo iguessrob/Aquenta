@@ -405,7 +405,7 @@ body {
 
 .payment-table {
   width: 100%;
-  min-width: 1650px;
+  min-width: calc(1650px * var(--text-scale, 1));
   border-collapse: collapse;
   table-layout: fixed;
   background: #ffffff;
@@ -787,7 +787,7 @@ body {
   }
 
   .payment-table {
-    min-width: 1500px;
+    min-width: calc(1500px * var(--text-scale, 1));
   }
 }
 

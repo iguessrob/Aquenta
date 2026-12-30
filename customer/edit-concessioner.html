@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AQUENTA - Edit Concessioner</title>
   <link rel="stylesheet" href="../styles/admin-dashboard.css">
-  <link rel="stylesheet" href="../styles/customer-records.css">
+  <link rel="stylesheet" href="../styles/customer-records.css?v=20261230-1">
   <link rel="stylesheet" href="../styles/topbar-global.css">
   <link rel="icon" type="image/png" href="../assets/images/Aquenta_logo.png">
+  <script src="../script/text-size.js?v=20261230-1"></script>
 </head>
 <body data-page="edit-concessioner">
   <div class="app-container">
@@ -149,14 +150,16 @@
 
         <section class="customer-table-card">
           <form id="editConcessionerForm" method="POST" novalidate autocomplete="off">
+          <p class="account-type-current">Account Type: <strong id="editAccountType">-</strong></p>
+
           <!-- Personal Information -->
           <section class="concessioner-section">
             <div class="concessioner-section-header">
-              <h4 class="concessioner-section-title">Personal Information</h4>
+              <h4 class="concessioner-section-title" data-mother-text="Mother Meter Details">Personal Information</h4>
             </div>
             <div class="concessioner-grid">
               <div class="form-field">
-                <label class="form-label" for="editFirstName">First Name <span class="required">*</span></label>
+                <label class="form-label" for="editFirstName"><span data-mother-text="Meter Name">First Name</span> <span class="required">*</span></label>
                 <input
                   type="text"
                   id="editFirstName"
@@ -164,7 +167,7 @@
                   class="form-input"
                 />
               </div>
-              <div class="form-field">
+              <div class="form-field" data-for="Concessioner">
                 <label class="form-label" for="editLastName">Last Name <span class="required">*</span></label>
                 <input
                   type="text"
@@ -173,7 +176,7 @@
                   class="form-input"
                 />
               </div>
-              <div class="form-field field-full">
+              <div class="form-field field-full" data-for="Concessioner">
                 <label class="form-label" for="editAddress">Address </label>
                 <input
                   type="text"
@@ -182,7 +185,7 @@
                   class="form-input"
                 />
               </div>
-              <div class="form-field">
+              <div class="form-field" data-for="Concessioner">
                 <label class="form-label" for="editContactNumber">Contact Number </label>
                 <input
                   type="text"
@@ -191,7 +194,7 @@
                   class="form-input"
                 />
               </div>
-              <div class="form-field">
+              <div class="form-field" data-for="Concessioner">
                 <label class="form-label" for="editEmail">Email Address</label>
                 <input
                   type="email"
@@ -236,12 +239,11 @@
               <div class="form-field">
                 <label class="form-label" for="editDistrictSequence">Account Order <span class="required">*</span></label>
                 <input
-                  type="number"
+                  type="text"
+                  inputmode="numeric"
                   id="editDistrictSequence"
                   name="districtSequence"
                   class="form-input"
-                  min="1"
-                  step="1"
                   placeholder="Enter Account Order"
                   required
                 />
@@ -252,10 +254,10 @@
           <!-- Billing Information -->
           <section class="concessioner-section">
             <div class="concessioner-section-header">
-              <h4 class="concessioner-section-title">Billing Information</h4>
+              <h4 class="concessioner-section-title" data-mother-text="Status">Billing Information</h4>
             </div>
             <div class="concessioner-grid">
-              <div class="form-field">
+              <div class="form-field" data-for="Concessioner">
                 <label class="form-label" for="editRateClassification">Rate Classification <span class="required">*</span></label>
                 <select id="editRateClassification" name="rateClassification" class="form-select">
                   <option value="">Select rate</option>
@@ -271,7 +273,7 @@
                   <option>Delinquent</option>
                 </select>
               </div>
-              <div class="form-field">
+              <div class="form-field" data-for="Concessioner">
                 <label class="form-label" for="editMembership">Membership <span class="required">*</span></label>
                 <select id="editMembership" name="membership" class="form-select">
                   <option value="">Select membership</option>
@@ -292,7 +294,7 @@
 
   <script src="../script/api-client.js"></script>
   <script src="../script/admin-topbar.js"></script>
-  <script src="../script/customer-records.js"></script>
+  <script src="../script/customer-records.js?v=20261230-4"></script>
 </body>
 </html>
 

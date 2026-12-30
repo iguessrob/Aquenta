@@ -53,6 +53,34 @@
     return window.AquentaApiClient;
   }
   const PAGE_SIZE = 25;
+  const MOTHER_METER = 'Mother Meter';
+
+  // Each account type shows only the fields it needs
+  function showFieldsForType(form, type) {
+    form.querySelectorAll('[data-for]').forEach((el) => { el.hidden = !el.dataset.for.split(',').includes(type); });
+    form.querySelectorAll('[data-mother-text]').forEach((el) => {
+      if (!el.dataset.concessionerText) el.dataset.concessionerText = el.textContent;
+      const texts = { [MOTHER_METER]: el.dataset.motherText, Admin: el.dataset.adminText };
+      el.textContent = texts[type] || el.dataset.concessionerText;
+    });
+    const nameInput = form.querySelector('[name="firstName"]');
+    if (nameInput) nameInput.placeholder = type === MOTHER_METER ? 'Example: Purok 1 Main' : 'Enter first name';
+  }
+
+  function getMotherMeters(concessioners) {
+    return (concessioners || []).filter((c) => pickValue(c, ['accountType', 'AccountType'], '') === MOTHER_METER);
+  }
+
+  // Mother meter accounts all follow ACC-MOTHER-0001, ACC-MOTHER-0002, ...
+  const MOTHER_ACCOUNT_FORMAT = /^ACC-MOTHER-(\d{4,})$/i;
+
+  function getNextMotherAccountNumber(concessioners) {
+    const highest = (concessioners || []).reduce((max, c) => {
+      const match = MOTHER_ACCOUNT_FORMAT.exec(String(pickValue(c, ['accountNumber', 'AccountNumber'], '')).trim());
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+    return `ACC-MOTHER-${String(highest + 1).padStart(4, '0')}`;
+  }
 
   function normalizeById(items, idKeys) {
     const map = new Map();
@@ -119,43 +147,24 @@
     return lookups;
   }
 
-  function parseNumericAccountNumber(accountNumber) {
-    if (!accountNumber) return NaN;
-    const numeric = String(accountNumber).replace(/\D+/g, '');
-    return numeric ? Number(numeric) : NaN;
-  }
-
+  // The next number follows the highest account number of that purok, such as 02-0007 after 02-0006
   async function getNextAccountNumberForDistrict(district) {
     if (!district) return '';
-    // Determine district id (purok) when possible, falling back to 0
-    let purokId = 0;
-    try {
-      const lookups = await fetchLookups();
-      const foundId = findLookupIdByName(lookups.districts || [], ['districtId', 'DistrictId', 'districtID', 'DistrictID'], ['districtName', 'DistrictName'], district);
-      purokId = Number(foundId) || 0;
-    } catch (err) {
-      // ignore and use 0
-      purokId = 0;
-    }
+    const lookups = await fetchLookups();
+    const purokId = findLookupIdByName(lookups.districts, ['districtId', 'DistrictId', 'districtID', 'DistrictID'], ['districtName', 'DistrictName'], district) || 0;
+    const accountNumbers = lookups.concessioners.map((c) => String(pickValue(c, ['accountNumber', 'AccountNumber'], '')).trim());
 
-    const customers = await getCustomers();
-    const target = String(district).trim().toLowerCase();
+    const highest = accountNumbers.reduce((max, accountNumber) => {
+      const match = /^(\d+)-(\d+)$/.exec(accountNumber);
+      return match && Number(match[1]) === purokId ? Math.max(max, Number(match[2])) : max;
+    }, 0);
 
-    // Prefer explicit district sequence (accountOrder) when available; otherwise fall back to numeric parse of accountNumber
-    const highest = customers
-      .filter((customer) => String(customer.district || '').trim().toLowerCase() === target)
-      .map((customer) => {
-        const seq = Number(String(pickValue(customer, ['districtSequence', 'districtSequence', 'districtSequence'], '') || '').trim());
-        if (Number.isInteger(seq) && seq > 0) return seq;
-        const parsed = parseNumericAccountNumber(String(customer.accountNumber || ''));
-        return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
-      })
-      .reduce((max, num) => Math.max(max, num), 0);
-
-    const nextOrder = Number(highest) + 1;
+    // Older accounts may be written without the dash, so skip any number with the same digits
+    const usedDigits = new Set(accountNumbers.map((accountNumber) => accountNumber.replace(/\D+/g, '')));
     const purokTwo = String(purokId).padStart(2, '0');
-    const orderFour = String(nextOrder).padStart(4, '0');
-    return `${purokTwo}-${orderFour}`;
+    let next = highest + 1;
+    while (usedDigits.has(purokTwo + String(next).padStart(4, '0'))) next += 1;
+    return `${purokTwo}-${String(next).padStart(4, '0')}`;
   }
 
   async function fetchLookups() {
@@ -209,9 +218,11 @@
       membershipId,
       districtId,
       accountNumber,
+      accountType: pickValue(concessioner, ['accountType', 'AccountType'], 'Concessioner'),
       firstName,
       lastName,
-      fullName: [lastName, firstName].filter(Boolean).join(', '),
+      // "N/A" means there is no last name to show
+      fullName: [String(lastName).trim().replace(/^n\/a$/i, ''), firstName].filter(Boolean).join(', '),
       address: pickValue(concessioner, ['address', 'Address'], ''),
       email: pickValue(concessioner, ['emailAddress', 'EmailAddress'], ''),
       contactNumber: pickValue(concessioner, ['contactNumber', 'ContactNumber'], ''),
@@ -250,7 +261,10 @@
     const api = getApi();
     const users = await api.get('/User');
     const newUsername = (String(data.lastName || '').trim() + String(data.accountNumber || '').trim()).replace(/\s+/g, '');
-    const newPassword = (String(data.lastName || '').trim() + '@STB').replace(/\s+/g, '');
+    // Nobody signs in as a mother meter, so its login gets a password that is never shown
+    const newPassword = data.accountType === MOTHER_METER
+      ? Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('')
+      : (String(data.lastName || '').trim() + '@STB').replace(/\s+/g, '');
 
     let existing = (users || []).find((u) => {
       const username = String(pickValue(u, ['userName', 'UserName', 'username', 'Username'], '')).trim().toLowerCase();
@@ -312,6 +326,7 @@
       contactNumber: data.contactNumber,
       emailAddress: data.email,
       status: data.connectionStatus,
+      accountType: data.accountType,
     });
 
     const createdList = await getCustomers();
@@ -346,7 +361,7 @@
 
     await api.put('/User', {
       userId,
-      userName: newUsername,
+      userName: updates.accountType === MOTHER_METER ? pickValue(user, ['userName', 'UserName'], newUsername) : newUsername,
       firstName: updates.firstName,
       lastName: updates.lastName,
       userRole: pickValue(user, ['userRole', 'UserRole'], 'Concessioner'),
@@ -480,7 +495,8 @@
       visibleCustomers.sort((a, b) => String(a.accountNumber || '').localeCompare(String(b.accountNumber || ''), undefined, { numeric: true, sensitivity: 'base' }));
 
       currentPage = 1;
-      if (totalCountEl) totalCountEl.textContent = String(visibleCustomers.length);
+      // The mother meter stays in the list but is not a member
+      if (totalCountEl) totalCountEl.textContent = String(visibleCustomers.filter((c) => c.accountType !== MOTHER_METER).length);
       renderTable(visibleCustomers);
     }
 
@@ -534,31 +550,93 @@
     const districtSelect = document.getElementById('district');
     const accountNumberInput = document.getElementById('accountNumber');
     let lastSuggestedAccountNumber = '';
+    const getChosenType = () => form.querySelector('[name="accountType"]:checked')?.value || 'Concessioner';
+    const isMotherMeterChosen = () => getChosenType() === MOTHER_METER;
+
+    async function suggestAccountNumber() {
+      const currentValue = String(accountNumberInput?.value || '').trim();
+      if (!accountNumberInput || getChosenType() === 'Admin' || (currentValue && currentValue !== lastSuggestedAccountNumber)) return;
+      const districtValue = String(districtSelect?.value || '').trim();
+      const wasMotherMeter = isMotherMeterChosen();
+      const suggestion = wasMotherMeter
+        ? getNextMotherAccountNumber(lookups?.concessioners)
+        : await getNextAccountNumberForDistrict(districtValue);
+      if (wasMotherMeter !== isMotherMeterChosen() || String(accountNumberInput.value).trim() !== currentValue) return;
+      accountNumberInput.value = suggestion;
+      lastSuggestedAccountNumber = suggestion;
+    }
+
+    function applyAccountType() {
+      const isMotherMeter = isMotherMeterChosen();
+      showFieldsForType(form, getChosenType());
+      // A customer number typed earlier does not fit a mother meter, so it is replaced
+      if (isMotherMeter && accountNumberInput) accountNumberInput.value = '';
+
+      const existing = getMotherMeters(lookups?.concessioners);
+      const warning = document.getElementById('motherMeterWarning');
+      if (warning) {
+        warning.hidden = !isMotherMeter || existing.length === 0;
+        warning.textContent = `You already have ${existing.length === 1 ? 'a mother meter' : `${existing.length} mother meters`} (${existing
+          .map((c) => pickValue(c, ['accountNumber', 'AccountNumber'], '')).join(', ')}). The dashboard adds all mother meter readings together, so only add another one if it measures a separate water source.`;
+      }
+      suggestAccountNumber();
+    }
+
+    form.querySelectorAll('[name="accountType"]').forEach((el) => el.addEventListener('change', applyAccountType));
+    applyAccountType();
 
     if (districtSelect) {
-      districtSelect.addEventListener('change', async () => {
-        const districtValue = String(districtSelect.value || '').trim();
-        if (!districtValue) {
-          return;
-        }
+      districtSelect.addEventListener('change', suggestAccountNumber);
+    }
 
-        const nextNumber = await getNextAccountNumberForDistrict(districtValue);
-        const currentValue = String(accountNumberInput?.value || '').trim();
-        if (!accountNumberInput || !nextNumber) {
-          return;
-        }
+    const showPassword = document.getElementById('showAdminPassword');
+    const applyPasswordVisibility = () => ['adminPassword', 'adminPasswordConfirm'].forEach((id) => {
+      document.getElementById(id).type = showPassword.checked ? 'text' : 'password';
+    });
+    showPassword?.addEventListener('change', applyPasswordVisibility);
 
-        if (!currentValue || currentValue === lastSuggestedAccountNumber) {
-          accountNumberInput.value = nextNumber;
-          lastSuggestedAccountNumber = nextNumber;
-        }
-      });
+    async function submitAdmin(formData) {
+      const value = (name) => String(formData.get(name) || '').trim();
+      const admin = { firstName: value('firstName'), lastName: value('lastName'), userName: value('adminUsername'), pass: value('adminPassword') };
+
+      if (Object.values(admin).some((item) => !item) || !value('adminPasswordConfirm')) {
+        window.showNotification('Please fill in all required fields.', 'warning');
+        return;
+      }
+      if (admin.pass.length < 8) {
+        window.showNotification('Password must be at least 8 characters.', 'warning');
+        return;
+      }
+      if (admin.pass !== value('adminPasswordConfirm')) {
+        window.showNotification('The two passwords do not match.', 'warning');
+        return;
+      }
+
+      const submitButton = form.querySelector('button[type="submit"]');
+      submitButton.disabled = true;
+      try {
+        await getApi().post('/User', { userId: 0, ...admin, userRole: 'Admin', createdAt: new Date().toISOString(), isDeleted: false });
+        form.reset();
+        applyPasswordVisibility();
+        applyAccountType();
+        window.showNotification('Admin account created. They can now sign in with their username and password.', 'success');
+      } catch (error) {
+        console.error(error);
+        window.showNotification(error.message || 'Failed to add admin account.', 'error');
+      } finally {
+        submitButton.disabled = false;
+      }
     }
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
 
       const formData = new FormData(form);
+      if (getChosenType() === 'Admin') {
+        await submitAdmin(formData);
+        return;
+      }
+
       const data = {
         accountNumber: String(formData.get('accountNumber') || '').trim(),
         firstName: String(formData.get('firstName') || '').trim(),
@@ -575,8 +653,20 @@
         membership: String(formData.get('membership') || '').trim(),
       };
 
+      data.accountType = isMotherMeterChosen() ? MOTHER_METER : 'Concessioner';
+      if (data.accountType === MOTHER_METER) {
+        // Hidden for a mother meter: clear anything typed, and fill what the database needs
+        const pickOption = (id, name) => {
+          const values = [...document.getElementById(id).options].map((o) => o.value).filter(Boolean);
+          return values.includes(name) ? name : values[0] || '';
+        };
+        Object.assign(data, { lastName: '', address: '', email: '', contactNumber: '' });
+        data.rateClassification = pickOption('rateClassification', 'Commercial');
+        data.membership = pickOption('membership', 'Full Subsidy');
+      }
+
       const requiredFields = ['accountNumber', 'firstName', 'lastName', 'district', 'districtSequence', 'rateClassification', 'connectionStatus', 'membership'];
-      const missing = requiredFields.filter((key) => !data[key]);
+      const missing = requiredFields.filter((key) => !data[key] && !(key === 'lastName' && data.accountType === MOTHER_METER));
       if (missing.length > 0) {
         window.showNotification('Please fill in all required fields.', 'warning');
         return;
@@ -584,6 +674,11 @@
 
       if (!/^\d+$/.test(data.districtSequence) || Number(data.districtSequence) <= 0) {
         window.showNotification('Account Order is required and must be a positive whole number.', 'warning');
+        return;
+      }
+
+      if (data.accountType === MOTHER_METER && !MOTHER_ACCOUNT_FORMAT.test(data.accountNumber)) {
+        window.showNotification(`Mother meter account numbers must look like ${getNextMotherAccountNumber(lookups?.concessioners)}.`, 'warning');
         return;
       }
 
@@ -595,7 +690,10 @@
         const numericExisting = account.replace(/\D+/g, '');
         const isDeleted = !!pickValue(c, ['isDeleted', 'IsDeleted'], false);
         if (!account || isDeleted) return false;
-        return account === normalizedAccount || (numericExisting && numericNormalizedAccount && numericExisting === numericNormalizedAccount);
+        if (account === normalizedAccount) return true;
+        // ACC-MOTHER-0002 and 0002 are different accounts, so digits are only compared between concessioners
+        if (data.accountType === MOTHER_METER || pickValue(c, ['accountType', 'AccountType'], '') === MOTHER_METER) return false;
+        return (numericExisting && numericNormalizedAccount && numericExisting === numericNormalizedAccount);
       });
       if (duplicate) {
         window.showNotification('Account number already exists. Please choose a different account number.', 'warning');
@@ -656,6 +754,11 @@
       return;
     }
 
+    const isMotherMeter = customer.accountType === MOTHER_METER;
+    showFieldsForType(form, customer.accountType);
+    const typeEl = document.getElementById('editAccountType');
+    if (typeEl) typeEl.textContent = customer.accountType;
+
     const setValue = (id, value) => {
       const el = document.getElementById(id);
       if (el) el.value = value || '';
@@ -680,7 +783,7 @@
     const originalAccountNumber = String(customer.accountNumber || '').trim();
     let lastEditSuggestedAccountNumber = '';
 
-    if (editDistrictSelect) {
+    if (editDistrictSelect && !isMotherMeter) {
       editDistrictSelect.addEventListener('change', async () => {
         const districtValue = String(editDistrictSelect.value || '').trim();
         if (!districtValue) {
@@ -717,8 +820,9 @@
         membership: String(formData.get('membership') || '').trim(),
       };
 
+      updates.accountType = customer.accountType;
       const requiredFields = ['accountNumber', 'firstName', 'lastName', 'district', 'districtSequence', 'rateClassification', 'connectionStatus', 'membership'];
-      const missing = requiredFields.filter((key) => !updates[key]);
+      const missing = requiredFields.filter((key) => !updates[key] && !(key === 'lastName' && isMotherMeter));
       if (missing.length > 0) {
         window.showNotification('Please fill in all required fields.', 'warning');
         return;
@@ -726,6 +830,11 @@
 
       if (!/^\d+$/.test(updates.districtSequence) || Number(updates.districtSequence) <= 0) {
         window.showNotification('Account Order is required and must be a positive whole number.', 'warning');
+        return;
+      }
+
+      if (isMotherMeter && updates.accountNumber !== originalAccountNumber && !MOTHER_ACCOUNT_FORMAT.test(updates.accountNumber)) {
+        window.showNotification('Mother meter account numbers must look like ACC-MOTHER-0001.', 'warning');
         return;
       }
 
@@ -798,13 +907,20 @@
     }
 
     // Display the rate classification in the small labeled field (was previously labeled "Status")
-    if (statusValueEl) statusValueEl.textContent = customer.rateClassification || '';
+    if (statusValueEl) statusValueEl.textContent = customer.accountType === MOTHER_METER ? 'Mother Meter (tracking only)' : customer.rateClassification || '';
     if (districtValueEl) districtValueEl.textContent = customer.district || '';
     if (meterNumberEl) meterNumberEl.textContent = renderValueOrDash(customer.meterNumber);
     if (phoneEl) phoneEl.textContent = renderValueOrDash(customer.contactNumber);
     if (emailEl) emailEl.textContent = customer.email || '';
     const membershipValueEl = document.getElementById('customerMembershipValue');
     if (membershipValueEl) membershipValueEl.textContent = customer.membership || '';
+    if (customer.accountType === MOTHER_METER) {
+      // No rate, membership or login to show for a mother meter
+      const typeLabel = statusValueEl?.previousElementSibling;
+      if (typeLabel) typeLabel.textContent = 'Account Type:';
+      membershipValueEl?.closest('.profile-row')?.style.setProperty('display', 'none');
+      document.getElementById('resetPasswordBtn')?.style.setProperty('display', 'none');
+    }
     if (editLink) editLink.href = `edit-concessioner.html?id=${encodeURIComponent(customer.concessionerId)}`;
 
     // Add Reset Password button logic

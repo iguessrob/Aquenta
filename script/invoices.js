@@ -46,8 +46,14 @@ function pick(obj, keys, fallback = undefined) {
   return fallback;
 }
 
+// The mother meter only tracks water; it is never billed or paid
+function isMotherMeterConcessioner(concessioner) {
+  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
+}
+
 function getConcessionerDisplayName(concessioner, user) {
-  const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim();
+  // "N/A" means there is no last name to show
+  const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim().replace(/^n\/a$/i, '');
   const firstName = String(pick(user, ['firstName', 'FirstName'], '')).trim();
 
   if (lastName || firstName) {
@@ -594,6 +600,7 @@ function buildInvoiceRows() {
 
   const concessioners = concessionerCache
     .filter((item) => {
+      if (isMotherMeterConcessioner(item)) return false;
       const status = String(pick(item, ['status', 'Status'], '')).trim().toLowerCase();
       return status === '' || status === 'active';
     })
