@@ -465,7 +465,15 @@ namespace AquentaLibrary.Repositories
 
         public int GetTotalConcessioners()
         {
-            const string sql = "SELECT COUNT(concessionerid)::int FROM tbl_concessioner WHERE isdeleted = FALSE;";
+            // The mother meter only tracks water, so it is not counted as a customer
+            const string sql = @"
+                SELECT COUNT(c.concessionerid)::int
+                FROM tbl_concessioner c
+                INNER JOIN tbl_user u ON u.userid = c.userid
+                WHERE c.isdeleted = FALSE
+                  AND c.accountnumber NOT ILIKE '%MOTHER%'
+                  AND COALESCE(c.meternumber, '') NOT ILIKE '%MOTHER%'
+                  AND UPPER(BTRIM(COALESCE(u.firstname, ''))) <> 'MOTHER METER';";
             using var conn = CreateConnection();
             return conn.QuerySingle<int>(sql);
         }

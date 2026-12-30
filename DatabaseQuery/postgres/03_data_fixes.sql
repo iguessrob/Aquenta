@@ -52,6 +52,16 @@ WHERE u.userrole = 'Concessioner'
   AND EXISTS (SELECT 1 FROM tbl_concessioner c WHERE c.userid = u.userid AND c.isdeleted = TRUE)
   AND NOT EXISTS (SELECT 1 FROM tbl_concessioner c WHERE c.userid = u.userid AND c.isdeleted = FALSE);
 
+-- The mother meter only tracks water: remove any charge saved by mistake (never where a payment exists)
+UPDATE tbl_billing b
+SET billamount = 0.00, penalty = 0.00
+FROM tbl_concessioner c
+INNER JOIN tbl_user u ON u.userid = c.userid
+WHERE c.concessionerid = b.concessionerid
+  AND (UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER' OR c.accountnumber ILIKE '%MOTHER%' OR c.meternumber ILIKE '%MOTHER%')
+  AND (b.billamount <> 0 OR b.penalty <> 0)
+  AND NOT EXISTS (SELECT 1 FROM tbl_payment p WHERE p.billingid = b.billingid AND p.amountpaid > 0);
+
 -- 3. Bills that are fully paid must say Paid.
 --    Bills marked Paid without enough recorded payment are only listed, never changed.
 UPDATE tbl_billing b

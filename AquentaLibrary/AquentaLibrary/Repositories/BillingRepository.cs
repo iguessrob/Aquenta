@@ -37,6 +37,27 @@ namespace AquentaLibrary.Repositories
 
         private const decimal LateFee = 200.00m;
 
+        /// <summary>
+        /// The mother meter only tracks water, so its readings are saved without any charge.
+        /// </summary>
+        private static void ClearMotherMeterCharges(NpgsqlConnection conn, NpgsqlTransaction? tx, BillingModel billing)
+        {
+            bool isMotherMeter = conn.ExecuteScalar<bool>(@"
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM tbl_concessioner c
+                    INNER JOIN tbl_user u ON u.userid = c.userid
+                    WHERE c.concessionerid = @ConcessionerID
+                      AND (UPPER(BTRIM(COALESCE(u.firstname, ''))) = 'MOTHER METER'
+                           OR c.accountnumber ILIKE '%MOTHER%'
+                           OR c.meternumber ILIKE '%MOTHER%')
+                );", new { billing.ConcessionerID }, tx);
+            if (!isMotherMeter) return;
+
+            billing.BillAmount = 0;
+            billing.Penalty = 0;
+        }
+
         private static void ValidateReadings(BillingModel billing)
         {
             if (billing.PrevReading < 0 || billing.CurrentReading < 0)
@@ -202,6 +223,7 @@ namespace AquentaLibrary.Repositories
                 throw new InvalidOperationException("This concessioner already has a bill for this month. Refresh the page and edit it instead.");
             }
 
+            ClearMotherMeterCharges(conn, tx, billing);
             var penalty = billing.Penalty;
             if (penalty == 0 && billing.BillAmount > 0)
             {
@@ -247,6 +269,8 @@ namespace AquentaLibrary.Repositories
             ValidateReadings(billing);
 
             using var conn = CreateConnection();
+            conn.Open();
+            ClearMotherMeterCharges(conn, null, billing);
             return conn.Execute(sql, new
             {
                 billing.BillingId,

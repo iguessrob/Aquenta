@@ -480,7 +480,11 @@
       visibleCustomers.sort((a, b) => String(a.accountNumber || '').localeCompare(String(b.accountNumber || ''), undefined, { numeric: true, sensitivity: 'base' }));
 
       currentPage = 1;
-      if (totalCountEl) totalCountEl.textContent = String(visibleCustomers.length);
+      // The mother meter stays in the list but is not a member
+      const isMotherMeter = (c) => String(c.firstName || c.fullName || '').trim().toUpperCase() === 'MOTHER METER'
+        || /MOTHER/i.test(c.accountNumber || '')
+        || /MOTHER/i.test(c.meterNumber || '');
+      if (totalCountEl) totalCountEl.textContent = String(visibleCustomers.filter((c) => !isMotherMeter(c)).length);
       renderTable(visibleCustomers);
     }
 

@@ -144,6 +144,9 @@
       district: String(pick(district, ['districtName', 'DistrictName'], '')),
       rateClassification: String(pick(category, ['categoryName', 'CategoryName'], '')),
       connectionStatus: String(pick(concessioner, ['status', 'Status'], 'Active')),
+      isMotherMeter: String(firstName).trim().toUpperCase() === 'MOTHER METER'
+        || /MOTHER/i.test(pick(concessioner, ['accountNumber', 'AccountNumber'], ''))
+        || /MOTHER/i.test(pick(concessioner, ['meterNumber', 'MeterNumber'], '')),
     };
   }
 
@@ -285,7 +288,8 @@
     renderPagination();
 
     if (customerTotalCount) {
-      customerTotalCount.textContent = Number(allCustomers.length).toLocaleString('en-US');
+      // The mother meter stays in the list but is not a member
+      customerTotalCount.textContent = Number(allCustomers.filter((c) => !c.isMotherMeter).length).toLocaleString('en-US');
     }
   }
 
