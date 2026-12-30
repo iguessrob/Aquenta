@@ -450,7 +450,7 @@ body {
 
 .invoice-table {
   width: 100%;
-  min-width: 1880px;
+  min-width: calc(1880px * var(--text-scale, 1));
   border-collapse: collapse;
   table-layout: fixed;
   background: #ffffff;
@@ -726,7 +726,7 @@ body {
   }
 
   .invoice-table {
-    min-width: 1400px;
+    min-width: calc(1400px * var(--text-scale, 1));
   }
 }
 
