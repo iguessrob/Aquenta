@@ -197,6 +197,7 @@ namespace AquentaLibrary.Repositories
             using var tx = conn.BeginTransaction();
             try
             {
+                LockAccountOrder(conn, tx);
                 var duplicateExists = conn.ExecuteScalar<bool>(
                     @"SELECT EXISTS (
                           SELECT 1
@@ -248,6 +249,9 @@ namespace AquentaLibrary.Repositories
                     },
                     transaction: tx);
 
+                // A number past the end of the list becomes the next free one
+                ResequenceDistrict(conn, tx, concessioner.DistrictId);
+
                 tx.Commit();
                 return newId;
             }
@@ -270,6 +274,7 @@ namespace AquentaLibrary.Repositories
             using var tx = conn.BeginTransaction();
             try
             {
+                LockAccountOrder(conn, tx);
                 var current = conn.QueryFirstOrDefault<(int DistrictId, int AccountOrder)?>(
                     @"SELECT districtid, accountorder
                       FROM tbl_concessioner
@@ -381,6 +386,14 @@ namespace AquentaLibrary.Repositories
             }
         }
 
+        /// <summary>
+        /// One account order change at a time, so two admins can never give out the same number.
+        /// </summary>
+        private static void LockAccountOrder(NpgsqlConnection conn, NpgsqlTransaction tx)
+        {
+            conn.Execute("SELECT pg_advisory_xact_lock(724001);", transaction: tx);
+        }
+
         private static void ResequenceDistrict(NpgsqlConnection conn, NpgsqlTransaction tx, int districtId)
         {
             const string sql = @"
@@ -411,6 +424,7 @@ namespace AquentaLibrary.Repositories
             using var tx = conn.BeginTransaction();
             try
             {
+                LockAccountOrder(conn, tx);
                 var target = conn.QueryFirstOrDefault<(int DistrictId, int AccountOrder)?>(
                     @"SELECT districtid, accountorder
                       FROM tbl_concessioner

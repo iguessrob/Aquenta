@@ -55,16 +55,16 @@
   const PAGE_SIZE = 25;
   const MOTHER_METER = 'Mother Meter';
 
-  // A mother meter only needs a name, account, meter, location and status
-  function showFieldsForType(form, isMotherMeter) {
-    form.querySelectorAll('[data-concessioner-only]').forEach((el) => { el.hidden = isMotherMeter; });
-    form.querySelectorAll('[data-mother-only]').forEach((el) => { el.hidden = !isMotherMeter; });
+  // Each account type shows only the fields it needs
+  function showFieldsForType(form, type) {
+    form.querySelectorAll('[data-for]').forEach((el) => { el.hidden = !el.dataset.for.split(',').includes(type); });
     form.querySelectorAll('[data-mother-text]').forEach((el) => {
       if (!el.dataset.concessionerText) el.dataset.concessionerText = el.textContent;
-      el.textContent = isMotherMeter ? el.dataset.motherText : el.dataset.concessionerText;
+      const texts = { [MOTHER_METER]: el.dataset.motherText, Admin: el.dataset.adminText };
+      el.textContent = texts[type] || el.dataset.concessionerText;
     });
     const nameInput = form.querySelector('[name="firstName"]');
-    if (nameInput) nameInput.placeholder = isMotherMeter ? 'Example: Purok 1 Main' : 'Enter first name';
+    if (nameInput) nameInput.placeholder = type === MOTHER_METER ? 'Example: Purok 1 Main' : 'Enter first name';
   }
 
   function getMotherMeters(concessioners) {
@@ -147,43 +147,24 @@
     return lookups;
   }
 
-  function parseNumericAccountNumber(accountNumber) {
-    if (!accountNumber) return NaN;
-    const numeric = String(accountNumber).replace(/\D+/g, '');
-    return numeric ? Number(numeric) : NaN;
-  }
-
+  // The next number follows the highest account number of that purok, such as 02-0007 after 02-0006
   async function getNextAccountNumberForDistrict(district) {
     if (!district) return '';
-    // Determine district id (purok) when possible, falling back to 0
-    let purokId = 0;
-    try {
-      const lookups = await fetchLookups();
-      const foundId = findLookupIdByName(lookups.districts || [], ['districtId', 'DistrictId', 'districtID', 'DistrictID'], ['districtName', 'DistrictName'], district);
-      purokId = Number(foundId) || 0;
-    } catch (err) {
-      // ignore and use 0
-      purokId = 0;
-    }
+    const lookups = await fetchLookups();
+    const purokId = findLookupIdByName(lookups.districts, ['districtId', 'DistrictId', 'districtID', 'DistrictID'], ['districtName', 'DistrictName'], district) || 0;
+    const accountNumbers = lookups.concessioners.map((c) => String(pickValue(c, ['accountNumber', 'AccountNumber'], '')).trim());
 
-    const customers = await getCustomers();
-    const target = String(district).trim().toLowerCase();
+    const highest = accountNumbers.reduce((max, accountNumber) => {
+      const match = /^(\d+)-(\d+)$/.exec(accountNumber);
+      return match && Number(match[1]) === purokId ? Math.max(max, Number(match[2])) : max;
+    }, 0);
 
-    // Prefer explicit district sequence (accountOrder) when available; otherwise fall back to numeric parse of accountNumber
-    const highest = customers
-      .filter((customer) => String(customer.district || '').trim().toLowerCase() === target)
-      .map((customer) => {
-        const seq = Number(String(pickValue(customer, ['districtSequence', 'districtSequence', 'districtSequence'], '') || '').trim());
-        if (Number.isInteger(seq) && seq > 0) return seq;
-        const parsed = parseNumericAccountNumber(String(customer.accountNumber || ''));
-        return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
-      })
-      .reduce((max, num) => Math.max(max, num), 0);
-
-    const nextOrder = Number(highest) + 1;
+    // Older accounts may be written without the dash, so skip any number with the same digits
+    const usedDigits = new Set(accountNumbers.map((accountNumber) => accountNumber.replace(/\D+/g, '')));
     const purokTwo = String(purokId).padStart(2, '0');
-    const orderFour = String(nextOrder).padStart(4, '0');
-    return `${purokTwo}-${orderFour}`;
+    let next = highest + 1;
+    while (usedDigits.has(purokTwo + String(next).padStart(4, '0'))) next += 1;
+    return `${purokTwo}-${String(next).padStart(4, '0')}`;
   }
 
   async function fetchLookups() {
@@ -569,11 +550,12 @@
     const districtSelect = document.getElementById('district');
     const accountNumberInput = document.getElementById('accountNumber');
     let lastSuggestedAccountNumber = '';
-    const isMotherMeterChosen = () => form.querySelector('[name="accountType"]:checked')?.value === MOTHER_METER;
+    const getChosenType = () => form.querySelector('[name="accountType"]:checked')?.value || 'Concessioner';
+    const isMotherMeterChosen = () => getChosenType() === MOTHER_METER;
 
     async function suggestAccountNumber() {
       const currentValue = String(accountNumberInput?.value || '').trim();
-      if (!accountNumberInput || (currentValue && currentValue !== lastSuggestedAccountNumber)) return;
+      if (!accountNumberInput || getChosenType() === 'Admin' || (currentValue && currentValue !== lastSuggestedAccountNumber)) return;
       const districtValue = String(districtSelect?.value || '').trim();
       const wasMotherMeter = isMotherMeterChosen();
       const suggestion = wasMotherMeter
@@ -586,7 +568,7 @@
 
     function applyAccountType() {
       const isMotherMeter = isMotherMeterChosen();
-      showFieldsForType(form, isMotherMeter);
+      showFieldsForType(form, getChosenType());
       // A customer number typed earlier does not fit a mother meter, so it is replaced
       if (isMotherMeter && accountNumberInput) accountNumberInput.value = '';
 
@@ -606,10 +588,55 @@
     if (districtSelect) {
       districtSelect.addEventListener('change', suggestAccountNumber);
     }
+
+    const showPassword = document.getElementById('showAdminPassword');
+    const applyPasswordVisibility = () => ['adminPassword', 'adminPasswordConfirm'].forEach((id) => {
+      document.getElementById(id).type = showPassword.checked ? 'text' : 'password';
+    });
+    showPassword?.addEventListener('change', applyPasswordVisibility);
+
+    async function submitAdmin(formData) {
+      const value = (name) => String(formData.get(name) || '').trim();
+      const admin = { firstName: value('firstName'), lastName: value('lastName'), userName: value('adminUsername'), pass: value('adminPassword') };
+
+      if (Object.values(admin).some((item) => !item) || !value('adminPasswordConfirm')) {
+        window.showNotification('Please fill in all required fields.', 'warning');
+        return;
+      }
+      if (admin.pass.length < 8) {
+        window.showNotification('Password must be at least 8 characters.', 'warning');
+        return;
+      }
+      if (admin.pass !== value('adminPasswordConfirm')) {
+        window.showNotification('The two passwords do not match.', 'warning');
+        return;
+      }
+
+      const submitButton = form.querySelector('button[type="submit"]');
+      submitButton.disabled = true;
+      try {
+        await getApi().post('/User', { userId: 0, ...admin, userRole: 'Admin', createdAt: new Date().toISOString(), isDeleted: false });
+        form.reset();
+        applyPasswordVisibility();
+        applyAccountType();
+        window.showNotification('Admin account created. They can now sign in with their username and password.', 'success');
+      } catch (error) {
+        console.error(error);
+        window.showNotification(error.message || 'Failed to add admin account.', 'error');
+      } finally {
+        submitButton.disabled = false;
+      }
+    }
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
 
       const formData = new FormData(form);
+      if (getChosenType() === 'Admin') {
+        await submitAdmin(formData);
+        return;
+      }
+
       const data = {
         accountNumber: String(formData.get('accountNumber') || '').trim(),
         firstName: String(formData.get('firstName') || '').trim(),
@@ -728,7 +755,7 @@
     }
 
     const isMotherMeter = customer.accountType === MOTHER_METER;
-    showFieldsForType(form, isMotherMeter);
+    showFieldsForType(form, customer.accountType);
     const typeEl = document.getElementById('editAccountType');
     if (typeEl) typeEl.textContent = customer.accountType;
 

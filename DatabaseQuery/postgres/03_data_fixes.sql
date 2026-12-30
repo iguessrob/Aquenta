@@ -61,6 +61,17 @@ WHERE c.concessionerid = b.concessionerid
   AND (b.billamount <> 0 OR b.penalty <> 0)
   AND NOT EXISTS (SELECT 1 FROM tbl_payment p WHERE p.billingid = b.billingid AND p.amountpaid > 0);
 
+-- Account order: one number per customer in each purok, with no repeats or gaps
+UPDATE tbl_concessioner c
+SET accountorder = o.neworder
+FROM (
+    SELECT concessionerid, ROW_NUMBER() OVER (PARTITION BY districtid ORDER BY accountorder, concessionerid)::int AS neworder
+    FROM tbl_concessioner
+    WHERE isdeleted = FALSE
+) o
+WHERE c.concessionerid = o.concessionerid
+  AND c.accountorder <> o.neworder;
+
 -- 3. Bills that are fully paid must say Paid.
 --    Bills marked Paid without enough recorded payment are only listed, never changed.
 UPDATE tbl_billing b
