@@ -6,7 +6,7 @@
 
   function getApi() {
     if (!window.AquentaApiClient) {
-      throw new Error('API client is not loaded. Please include script/api-client.js');
+      throw new Error('The page did not load completely. Please refresh the page.');
     }
     return window.AquentaApiClient;
   }

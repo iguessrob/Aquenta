@@ -24,7 +24,7 @@
 
   function getApi() {
     if (!window.AquentaApiClient) {
-      throw new Error('API client is not loaded. Please include script/api-client.js');
+      throw new Error('The page did not load completely. Please refresh the page.');
     }
     return window.AquentaApiClient;
   }
@@ -137,7 +137,9 @@
     // "N/A" means there is no last name to show
     const lastName = String(pick(user, ['lastName', 'LastName'], '')).trim().replace(/^n\/a$/i, '');
 
-    const isMotherMeter = pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
+    // The account number also tells, for when the server has not sent the type
+    const isMotherMeter = pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter'
+      || /^ACC-MOTHER-/i.test(String(pick(concessioner, ['accountNumber', 'AccountNumber'], '')).trim());
 
     return {
       concessionerId: Number(pick(concessioner, ['concessionerId', 'ConcessionerId', 'concessionerID', 'ConcessionerID'], 0)),
@@ -335,9 +337,9 @@
     } catch (error) {
       console.error(error);
       if (customerTableBody) {
-        customerTableBody.innerHTML = '<tr><td colspan="6" class="cr-empty">Failed to load customer records from API.</td></tr>';
+        customerTableBody.innerHTML = '<tr><td colspan="6" class="cr-empty">Could not load the customer records.</td></tr>';
       }
-      window.alert('Failed to load customer records from API. Make sure the backend is running on localhost:5024.');
+      window.showNotification('Could not load the customer records. Please refresh the page.', 'error');
     } finally {
       if (loadingOverlay) loadingOverlay.classList.remove('active');
     }

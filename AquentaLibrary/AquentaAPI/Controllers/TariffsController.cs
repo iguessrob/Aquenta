@@ -37,7 +37,8 @@ namespace AquentaAPI.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Internal server error: " + ex.Message);
+                Console.Error.WriteLine(ex);
+                return StatusCode(500, new { message = "Something went wrong. Please try again." });
             }
         }
 
@@ -61,7 +62,8 @@ namespace AquentaAPI.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Internal server error: " + ex.Message);
+                Console.Error.WriteLine(ex);
+                return StatusCode(500, new { message = "Something went wrong. Please try again." });
             }
         }
 

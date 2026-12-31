@@ -64,10 +64,10 @@ async function loadDashboardData(concessionerId, userId, existingConcessioner) {
       // 3. Update dashboard statistics cards
       updateDashboardStats(billings, concessioner);
 
-      // 4. Filter for unpaid/overdue bills (for alerts)
+      // 4. Bills past their due date (for alerts)
       const unpaidBills = billings.filter(b => {
         const s = (b.displayStatus || b.DisplayStatus || b.billStatus || b.BillStatus || '').toLowerCase();
-        return s === 'unpaid' || s === 'overdue';
+        return s === 'overdue';
       });
 
       // 5. Render Recent Bills table (last 5)
@@ -82,7 +82,7 @@ async function loadDashboardData(concessionerId, userId, existingConcessioner) {
     }
   } catch (err) {
     console.error('Failed to load dashboard data:', err);
-    document.getElementById('recentBillsContent').innerHTML = '<div class="empty-state"><p class="empty-state-text">Unable to load data. Make sure the API is running.</p></div>';
+    document.getElementById('recentBillsContent').innerHTML = '<div class="empty-state"><p class="empty-state-text">Unable to load data. Please try again later.</p></div>';
   }
 }
 
@@ -133,36 +133,14 @@ function updateDashboardStats(billings, concessioner) {
   }
 
   // C. Total Unpaid Card
-  const unpaidBills = (billings || []).filter(b => {
-    const s = (b.displayStatus || b.DisplayStatus || b.billStatus || b.BillStatus || '').toLowerCase();
-    return s === 'unpaid' || s === 'overdue';
-  });
+  const getBalance = (b) => parseFloat(b.balance || b.Balance || 0);
+  const billsWithBalance = (billings || []).filter(b => getBalance(b) > 0);
+  // A short payment the admin accepted as Paid still has a balance, but is not an unpaid bill
+  const unpaidBills = billsWithBalance.filter(b => (b.displayStatus || b.DisplayStatus) !== 'Paid');
 
-  const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
-
-  // Balance: Sum of all unpaid bills EXCLUDING the current month
-  const totalBalance = unpaidBills.filter(b => {
-    const billDate = new Date(b.periodEnd || b.PeriodEnd || b.createdAt || b.CreatedAt || 0);
-    return !(billDate.getMonth() === currentMonth && billDate.getFullYear() === currentYear);
-  }).reduce((sum, b) => {
-    return sum + parseFloat(b.billAmount || b.BillAmount || 0) + parseFloat(b.penalty || b.Penalty || 0);
-  }, 0);
-
-  // Latest Bill Amount (from the first item in the billings array)
-  let latestBillAmount = 0;
-  if (billings && billings.length > 0) {
-    const latest = billings[0];
-    const status = (latest.displayStatus || latest.DisplayStatus || latest.billStatus || latest.BillStatus || '').toLowerCase();
-    // Only add it if it is actually unpaid
-    if (status === 'unpaid' || status === 'overdue') {
-      latestBillAmount = parseFloat(latest.billAmount || latest.BillAmount || 0) + parseFloat(latest.penalty || latest.Penalty || 0);
-    }
-  }
-
-  // Total Unpaid: Balance + Latest Bill
-  const totalUnpaid = totalBalance + latestBillAmount;
+  // Total Unpaid: what is left on every bill. Balance: the same, without the latest bill.
+  const totalUnpaid = billsWithBalance.reduce((sum, b) => sum + getBalance(b), 0);
+  const totalBalance = totalUnpaid - (billings && billings.length > 0 ? getBalance(billings[0]) : 0);
 
   const unpaidEl = document.getElementById('statUnpaid');
   const balanceEl = document.getElementById('statBalance');
@@ -281,7 +259,7 @@ function renderRecentBills(bills) {
   }
 
   let html = '<div style="overflow-x:auto;"><table class="data-table"><thead><tr>';
-  html += '<th>Period Covered</th><th>Prev</th><th>Curr</th><th>Consumption</th><th>Amount</th><th>Penalty</th><th>Total</th><th>Status</th>';
+  html += '<th>Period Covered</th><th>Prev</th><th>Curr</th><th>Consumption</th><th>Amount</th><th>Penalty</th><th>Total</th><th>Balance</th><th>Status</th>';
   html += '</tr></thead><tbody>';
 
   bills.forEach(b => {
@@ -291,6 +269,7 @@ function renderRecentBills(bills) {
     const amount = parseFloat(b.billAmount || b.BillAmount || 0);
     const penalty = parseFloat(b.penalty || b.Penalty || 0);
     const total = amount + penalty;
+    const balance = parseFloat(b.balance || b.Balance || 0);
     const status = b.displayStatus || b.DisplayStatus || b.billStatus || b.BillStatus || '--';
     const badgeClass = 'badge-' + status.toLowerCase();
 
@@ -315,6 +294,7 @@ function renderRecentBills(bills) {
       <td>${escapeHtml(conGuardFormatCurrency(amount))}</td>
       <td>${escapeHtml(penalty)}</td>
       <td style="font-weight:600;">${escapeHtml(conGuardFormatCurrency(total))}</td>
+      <td>${escapeHtml(conGuardFormatCurrency(balance))}</td>
       <td><span class="badge ${escapeHtml(badgeClass)}">${escapeHtml(status)}</span></td>
     </tr>`;
   });

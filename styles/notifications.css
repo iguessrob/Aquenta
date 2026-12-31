@@ -1,0 +1,93 @@
+/* Alerts: top right, just under the top bar */
+.notification-container {
+  position: fixed;
+  top: 92px;
+  right: 32px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+/* One look for every alert: only the small icon changes color */
+.notification {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 8px 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  color: #334155;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  pointer-events: auto;
+  animation: notificationIn 0.2s ease-out;
+  transition: opacity 0.2s;
+}
+
+.notification-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: #2563eb;
+}
+
+.notification-success .notification-icon { color: #059669; }
+.notification-error .notification-icon { color: #dc2626; }
+.notification-warning .notification-icon { color: #b45309; }
+
+.notification-body { flex: 1; min-width: 0; }
+
+.notification-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: #0f172a;
+}
+
+.notification-message {
+  display: block;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.notification-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin: -6px 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.notification-close:hover { background: #f1f5f9; color: #0f172a; }
+
+.notification-leaving { opacity: 0; }
+
+@keyframes notificationIn {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+
+@media (max-width: 640px) {
+  .notification-container { right: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notification { animation: none; transition: none; }
+}
+
+@media print {
+  .notification-container { display: none; }
+}

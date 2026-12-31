@@ -32,6 +32,11 @@ namespace AquentaLibrary.Services
             return billingRepo.UpdateBilling(billing);
         }
         
+        public void SetPaidStatus(int billingId, bool isPaid)
+        {
+            billingRepo.SetPaidStatus(billingId, isPaid);
+        }
+
         public bool Delete(int id)
         {
             return billingRepo.DeleteBilling(id);

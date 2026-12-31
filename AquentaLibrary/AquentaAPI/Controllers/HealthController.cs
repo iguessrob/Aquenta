@@ -31,25 +31,17 @@ namespace AquentaAPI.Controllers
                 using var cmd = new NpgsqlCommand("SELECT 1", conn);
                 cmd.ExecuteScalar();
 
-                var builder = new NpgsqlConnectionStringBuilder(connectionString);
-                var displayInfo = $"Host={builder.Host};Port={builder.Port};Database={builder.Database}";
-
                 return Ok(new
                 {
                     Status = "Healthy",
                     Database = "Connected",
-                    Info = displayInfo,
                     Timestamp = DateTime.UtcNow
                 });
             }
             catch (Exception ex)
             {
-                var message = ex.Message;
-                if (ex.InnerException != null)
-                {
-                    message += " Details: " + ex.InnerException.Message;
-                }
-                return Problem(detail: message, title: "Database Connection Failed");
+                Console.Error.WriteLine(ex);
+                return Problem(title: "Database Connection Failed");
             }
         }
     }

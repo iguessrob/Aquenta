@@ -31,7 +31,7 @@ async function loadBillings(concessionerId) {
     renderBillings(allBillings);
   } catch (err) {
     console.error('Failed to load billings:', err);
-    document.getElementById('billingTableContent').innerHTML = '<div class="empty-state"><p class="empty-state-text">Unable to load billing data. Make sure the API is running.</p></div>';
+    document.getElementById('billingTableContent').innerHTML = '<div class="empty-state"><p class="empty-state-text">Unable to load billing data. Please try again later.</p></div>';
   }
 }
 
@@ -53,7 +53,7 @@ function renderBillings(bills) {
   }
 
   let html = '<div style="overflow-x:auto;"><table class="data-table"><thead><tr>';
-  html += '<th>Period Covered</th><th>Prev</th><th>Curr</th><th>Consumption</th><th>Amount</th><th>Penalty</th><th>Total</th><th>Status</th>';
+  html += '<th>Period Covered</th><th>Prev</th><th>Curr</th><th>Consumption</th><th>Amount</th><th>Penalty</th><th>Total</th><th>Balance</th><th>Status</th>';
   html += '</tr></thead><tbody>';
 
   bills.forEach((b) => {
@@ -65,6 +65,7 @@ function renderBillings(bills) {
     const amount = parseFloat(b.billAmount || b.BillAmount || 0);
     const penalty = parseFloat(b.penalty || b.Penalty || 0);
     const total = amount + penalty;
+    const balance = parseFloat(b.balance || b.Balance || 0);
     const status = b.displayStatus || b.DisplayStatus || b.billStatus || b.BillStatus || '--';
     const badgeClass = 'badge-' + status.toLowerCase();
 
@@ -89,6 +90,7 @@ function renderBillings(bills) {
       <td>${conGuardFormatCurrency(amount)}</td>
       <td>${conGuardFormatCurrency(penalty)}</td>
       <td style="font-weight:600;">${conGuardFormatCurrency(total)}</td>
+      <td>${conGuardFormatCurrency(balance)}</td>
       <td><span class="badge ${badgeClass}">${status}</span></td>
     </tr>`;
   });

@@ -40,7 +40,7 @@ function toNumber(value, fallback = 0) {
 
 function getApi() {
   if (!window.AquentaApiClient) {
-    throw new Error('API client is not loaded. Please include script/api-client.js');
+    throw new Error('The page did not load completely. Please refresh the page.');
   }
 
   return window.AquentaApiClient;
@@ -108,7 +108,9 @@ function formatPeriodCover(period) {
 
 // The mother meter only tracks water; it is never billed or paid
 function isMotherMeterConcessioner(concessioner) {
-  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
+  // The account number also tells, for when the server has not sent the type
+  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter'
+    || /^ACC-MOTHER-/i.test(String(pick(concessioner, ['accountNumber', 'AccountNumber'], '')).trim());
 }
 
 function getConcessionerDisplayName(concessioner, user) {
@@ -155,12 +157,12 @@ function validateAmountPaidInput(rawValue) {
   }
 
   const value = Number(text);
-  if (!Number.isFinite(value) || value <= 0) {
+  if (!Number.isFinite(value) || value < 0.01) {
     return {
       hasValue: true,
       isValid: false,
       value: 0,
-      message: 'Amount Paid must be greater than zero.',
+      message: 'Amount Paid must be at least ₱0.01.',
     };
   }
 
@@ -197,57 +199,10 @@ function getConcessionerIdForPayment(payment) {
   return toNumber(pick(billing, ['concessionerId', 'ConcessionerId', 'concessionerID', 'ConcessionerID'], 0), 0);
 }
 
-function setPaymentRowEditState(billingId, isEditing) {
-  const payment = getPaymentCacheEntry(billingId);
-  if (!payment) return null;
-
-  // The box starts empty: what is typed is a new payment, added to earlier ones
-  payment.isEditing = isEditing;
-  payment.IsEditing = isEditing;
-  payment.draftAmountPaid = '';
-  payment.DraftAmountPaid = payment.draftAmountPaid;
-
-  return payment;
-}
-
-function updatePaymentCacheAmountPaid(billingId, amountPaid) {
-  const payment = getPaymentCacheEntry(billingId);
-  if (!payment) return;
-
-  payment.amountPaid = amountPaid;
-  payment.AmountPaid = amountPaid;
-  payment.draftAmountPaid = '';
-  payment.DraftAmountPaid = '';
-  payment.isEditing = false;
-  payment.IsEditing = false;
-}
-
-function getPaymentRowDraftAmount(row) {
-  const draft = String(row?.draftAmountPaid ?? row?.DraftAmountPaid ?? '').trim();
-  if (draft !== '' || row?.isEditing) return draft;
-  return String(toNumber(row?.amountPaid ?? row?.AmountPaid ?? 0, 0));
-}
-
-function getPaymentRowBalance(row, amountPaidValue) {
-  return Math.max(0, toNumber(row.balance, 0) - toNumber(amountPaidValue, 0));
-}
-
-function setPaymentAmountInputState(input, validation, isEditing) {
-  if (!input) return;
-
-  input.classList.toggle('is-editing', !!isEditing);
-  input.classList.toggle('is-invalid', !!validation && !validation.isValid && validation.hasValue);
-  input.title = !validation.isValid && validation.hasValue
-    ? validation.message
-    : isEditing
-      ? 'Type the amount received and press Enter.'
-      : 'Click the pencil to add a payment.';
-}
-
 function buildPaymentActionButtons(row) {
   const billingId = row.billingId;
   return `
-    <button class="payment-action-btn edit-btn" data-role="edit-payment" data-billing-id="${billingId}" title="Add a payment" aria-label="Add a payment">
+    <button class="payment-action-btn edit-btn" data-role="edit-payment" data-billing-id="${billingId}" title="Payment and status" aria-label="Payment and status">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M12 20h9"></path>
         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"></path>
@@ -263,6 +218,21 @@ function buildPaymentActionButtons(row) {
       </svg>
     </button>
   `;
+}
+
+function formatAmount(value) {
+  return `₱ ${toNumber(value).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function roundCentavos(value) {
+  return Math.round(value * 100) / 100;
+}
+
+// Bills are due on the 20th of the month after the billing month
+function isPastDue(row) {
+  const period = periodCache.find((item) => toNumber(pick(item, ['periodId', 'PeriodId'], 0), 0) === row.periodId);
+  const end = getPeriodEnd(period);
+  return !!end && new Date() >= new Date(end.getFullYear(), end.getMonth() + 1, 20);
 }
 
 // One entry per bill: total paid and the date of the latest payment
@@ -393,14 +363,14 @@ function buildPaymentRows(periodFilter = 0) {
       const total = amount + arrears + lpRf;
 
       const amountPaid = payment ? toNumber(pick(payment, ['amountPaid', 'AmountPaid'], 0), 0) : 0;
-      const balance = Math.max(0, total - amountPaid);
-      const status = billing ? normalizeBillStatus(pick(billing, ['displayStatus', 'DisplayStatus', 'billStatus', 'BillStatus'], deriveStatus(amountPaid, total))) : 'unpaid';
-      const isEditing = payment ? Boolean(pick(payment, ['isEditing', 'IsEditing'], false)) : false;
-      const draftAmountPaid = payment ? pick(payment, ['draftAmountPaid', 'DraftAmountPaid'], '') : '';
+      const billBalance = billing ? toNumber(pick(billing, ['balance', 'Balance'], 0), 0) : 0;
+      const balance = arrears + billBalance;
+      const status = billing ? normalizeBillStatus(pick(billing, ['displayStatus', 'DisplayStatus', 'billStatus', 'BillStatus'], deriveStatus(amountPaid, total))) : 'no bill';
 
       return {
         paymentId: payment ? toNumber(pick(payment, ['paymentId', 'PaymentId'], 0), 0) : 0,
         billingId,
+        concessionerId,
         datePaid: payment ? pick(payment, ['datePaid', 'DatePaid'], null) : null,
         accountNumber: String(pick(concessioner, ['accountNumber', 'AccountNumber'], '--')).trim() || '--',
         name: getConcessionerDisplayName(concessioner, user),
@@ -411,9 +381,8 @@ function buildPaymentRows(periodFilter = 0) {
         lpRf,
         total,
         amountPaid,
-        draftAmountPaid,
-        isEditing,
         balance,
+        billBalance,
         districtId: toNumber(pick(concessioner, ['districtId', 'DistrictId', 'districtID', 'DistrictID'], 0), 0),
         accountOrder: toNumber(pick(concessioner, ['accountOrder', 'AccountOrder'], 0), 0),
         status,
@@ -486,7 +455,7 @@ function renderRows() {
   }
 
   tbody.innerHTML = pageRows.map((row) => `
-    <tr class="${row.isEditing ? 'editing-row' : row.amountPaid > 0 ? 'saved-row' : ''}" data-row-key="${row.billingId}">
+    <tr class="${row.amountPaid > 0 ? 'saved-row' : ''}" data-row-key="${row.billingId}">
       <td>${row.datePaid ? escapeHtml(formatDateTime(row.datePaid)) : '--'}</td>
       <td>${escapeHtml(row.accountNumber || '--')}</td>
       <td>${escapeHtml(row.name || '--')}</td>
@@ -495,20 +464,8 @@ function renderRows() {
       <td>${escapeHtml(formatPeso(row.arrears))}</td>
       <td>${escapeHtml(formatPeso(row.lpRf))}</td>
       <td>${escapeHtml(formatPeso(row.total))}</td>
-      <td>
-        <input
-          type="number"
-          class="payment-amount-input${row.isEditing ? ' is-editing' : ''}"
-          data-role="amount-paid"
-          data-billing-id="${row.billingId}"
-          value="${escapeHtml(getPaymentRowDraftAmount(row))}"
-          min="0"
-          step="0.01"
-          inputmode="decimal"
-          ${row.isEditing ? '' : 'readonly'}
-        />
-      </td>
-      <td data-role="payment-balance">${escapeHtml(formatPeso(row.balance))}</td>
+      <td>${escapeHtml(formatPeso(row.amountPaid))}</td>
+      <td>${escapeHtml(formatPeso(row.balance))}</td>
       <td><span class="status-pill ${escapeHtml(getStatusClassName(row.status))}">${escapeHtml(String(row.status || '--').toUpperCase())}</span></td>
       <td>
         <div class="payment-actions">
@@ -577,58 +534,143 @@ function setPaymentTableLocked(isLocked) {
   document.getElementById('paymentTableWrap')?.toggleAttribute('inert', isLocked);
 }
 
-async function savePaymentRow(billingId) {
-  const payment = getPaymentCacheEntry(billingId);
-  if (!payment || isSavingPayment) return;
+let paymentDialogRow = null;
+let paymentDialogChoice = ''; // set only when the admin picks a status, never by the amount typed
 
-  const draftValue = getPaymentRowDraftAmount(payment);
-  const validation = validateAmountPaidInput(draftValue);
-  if (!validation.isValid) {
-    showNotification(validation.message, 'error');
+function setPaymentDialogError(message) {
+  const error = document.getElementById('paymentDialogError');
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+function openPaymentDialog(row) {
+  paymentDialogRow = row;
+  document.getElementById('paymentDialogName').textContent = row.name;
+  document.getElementById('paymentDialogAccount').textContent = `${row.accountNumber} · ${row.periodCover}`;
+  document.getElementById('paymentDialogArrears').textContent = formatAmount(row.arrears);
+  document.getElementById('paymentDialogBill').textContent = formatAmount(row.amount + row.lpRf);
+  document.getElementById('paymentDialogPaid').textContent = formatAmount(row.amountPaid);
+  document.getElementById('paymentDialogDue').textContent = formatAmount(row.balance);
+  document.getElementById('paymentDialogAmount').value = '';
+  paymentDialogChoice = '';
+  setPaymentDialogError('');
+  updatePaymentDialog();
+  document.getElementById('paymentDialog').showModal();
+  document.getElementById('paymentDialogAmount').focus();
+}
+
+// Shows what the bill will look like once the typed amount is saved
+function updatePaymentDialog() {
+  const row = paymentDialogRow;
+  const select = document.getElementById('paymentDialogStatus');
+  const billTotal = roundCentavos(row.amount + row.lpRf);
+  const isMarkedPaid = row.status === 'paid' && row.amountPaid < billTotal;
+  const choice = paymentDialogChoice || (isMarkedPaid ? 'paid' : 'open');
+  const amount = Math.max(0, toNumber(document.getElementById('paymentDialogAmount').value, 0));
+
+  // Older bills are paid first, so only the rest reaches this bill
+  const forThisBill = Math.min(row.billBalance, Math.max(0, amount - row.arrears));
+  const paidAfter = roundCentavos(row.amountPaid + forThisBill);
+  const canChoose = paidAfter > 0 && paidAfter < billTotal;
+  const isPaid = paidAfter >= billTotal || (canChoose && choice === 'paid');
+  const left = roundCentavos(billTotal - paidAfter);
+
+  const openLabel = isPastDue(row) ? 'Overdue' : paidAfter > 0 ? 'Partial' : 'Pending';
+  select.innerHTML = `<option value="open">${openLabel}</option><option value="paid">Paid</option>`;
+  select.value = isPaid ? 'paid' : 'open';
+  select.disabled = !canChoose;
+
+  document.getElementById('paymentDialogAfter').textContent = formatAmount(Math.max(0, roundCentavos(row.balance - amount)));
+
+  let help = '';
+  if (canChoose && isPaid) help = `No late fee for this bill. The remaining ${formatAmount(left)} is still added to the next bill as arrears.`;
+  else if (canChoose) help = `Choose Paid to accept this payment and avoid the late fee. The ${formatAmount(left)} left stays as arrears.`;
+  else if (paidAfter <= 0 && row.arrears > 0 && amount > 0) help = 'This amount goes to the older unpaid bills first.';
+  document.getElementById('paymentDialogHelp').textContent = help;
+
+  return { statusChange: canChoose && isPaid !== isMarkedPaid ? isPaid : null };
+}
+
+async function savePaymentDialog() {
+  const row = paymentDialogRow;
+  if (!row || isSavingPayment) return;
+
+  const input = document.getElementById('paymentDialogAmount');
+  const { statusChange } = updatePaymentDialog();
+  const hasAmount = input.value.trim() !== '' || !input.validity.valid;
+  if (!hasAmount && statusChange === null) {
+    setPaymentDialogError('Type the amount received, or change the status.');
+    input.focus();
     return;
   }
 
-  const billingIdValue = toNumber(pick(payment, ['billingId', 'BillingId'], 0), 0);
-  const concessionerId = getConcessionerIdForPayment(payment);
-
-  if (concessionerId <= 0) {
-    showNotification('Could not determine the concessioner for this payment.', 'error');
+  const validation = validateAmountPaidInput(input.value);
+  if (hasAmount && !validation.isValid) {
+    setPaymentDialogError(validation.message);
+    input.focus();
     return;
   }
+
+  const api = getApi();
+  const saveButton = document.getElementById('paymentDialogSave');
+  let savedSomething = false;
 
   setPaymentTableLocked(true);
+  setPaymentDialogError('');
+  saveButton.disabled = true;
+  saveButton.textContent = 'Saving...';
   try {
-    const api = getApi();
+    if (hasAmount) {
+      await api.post('/Payment/distribute', {
+        concessionerID: row.concessionerId,
+        amountPaid: validation.value,
+        currentBillingID: row.billingId,
+      });
+      savedSomething = true;
+    }
+    if (statusChange !== null) await api.put(`/Billing/${row.billingId}/paid?isPaid=${statusChange}`);
 
-    // Use the arrears-first distribution endpoint
-    await api.post('/Payment/distribute', {
-      concessionerID: concessionerId,
-      amountPaid: validation.value,
-      currentBillingID: billingIdValue,
-    });
-
-    // Reload all data to reflect the distributed payments across multiple billings
+    document.getElementById('paymentDialog').close();
+    showNotification(hasAmount ? 'Payment saved.' : 'Bill status updated.', 'success');
     await loadData();
-    showNotification('Payment saved. The oldest unpaid bills were paid first.', 'success');
   } catch (error) {
     console.error(error);
-    // Extract error message from API response
-    const errorMsg = error?.response?.message || error?.message || 'Failed to distribute payment.';
-    showNotification(errorMsg, 'error');
+    const message = error?.message || 'Could not save the payment. Please try again.';
+    if (savedSomething) {
+      // Part of it is saved: close, so saving again cannot record the payment twice
+      document.getElementById('paymentDialog').close();
+      showNotification(`Only part of the change was saved. ${message}`, 'warning');
+      await loadData().catch(console.error);
+    } else {
+      setPaymentDialogError(message);
+    }
   } finally {
+    saveButton.disabled = false;
+    saveButton.textContent = 'Save';
     setPaymentTableLocked(false);
   }
 }
 
-function cancelPaymentRowEdit(billingId) {
-  const payment = getPaymentCacheEntry(billingId);
-  if (!payment) return;
+function setupPaymentDialog() {
+  const dialog = document.getElementById('paymentDialog');
+  const close = () => { if (!isSavingPayment) dialog.close(); };
 
-  payment.isEditing = false;
-  payment.IsEditing = false;
-  payment.draftAmountPaid = '';
-  payment.DraftAmountPaid = '';
-  renderRows();
+  document.getElementById('paymentDialogForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    savePaymentDialog();
+  });
+  document.getElementById('paymentDialogAmount').addEventListener('input', () => {
+    setPaymentDialogError('');
+    updatePaymentDialog();
+  });
+  document.getElementById('paymentDialogStatus').addEventListener('change', (event) => {
+    paymentDialogChoice = event.target.value;
+    setPaymentDialogError('');
+    updatePaymentDialog();
+  });
+  document.getElementById('paymentDialogCancel').addEventListener('click', close);
+  document.getElementById('paymentDialogClose').addEventListener('click', close);
+  dialog.addEventListener('cancel', (event) => { if (isSavingPayment) event.preventDefault(); });
 }
 
 function setupRowActions() {
@@ -639,20 +681,13 @@ function setupRowActions() {
     const editBtn = event.target.closest('[data-role="edit-payment"]');
     if (editBtn) {
       const billingId = toNumber(editBtn.getAttribute('data-billing-id'), 0);
-      const payment = setPaymentRowEditState(billingId, true);
-      if (!payment) {
+      const row = billingId > 0 ? getRenderedPaymentRow(billingId) : null;
+      if (!row) {
         showNotification('This customer has no bill for this month. Choose a month that has a bill.', 'error');
         return;
       }
 
-      renderRows();
-
-      // Focus right away, so the first digits typed are never lost
-      const input = document.querySelector(`.payment-amount-input[data-billing-id="${billingId}"]`);
-      if (input) {
-        input.focus();
-        input.select();
-      }
+      openPaymentDialog(row);
       return;
     }
 
@@ -693,73 +728,6 @@ function setupRowActions() {
       })();
     }
   });
-
-  container.addEventListener('input', (event) => {
-    const input = event.target.closest('.payment-amount-input[data-role="amount-paid"]');
-    if (!input) return;
-
-    const billingId = toNumber(input.getAttribute('data-billing-id'), 0);
-    const payment = getPaymentCacheEntry(billingId);
-    if (!payment) return;
-    const renderedRow = getRenderedPaymentRow(billingId);
-
-    payment.draftAmountPaid = String(input.value || '').trim();
-    payment.DraftAmountPaid = payment.draftAmountPaid;
-
-    const validation = validateAmountPaidInput(payment.draftAmountPaid);
-    setPaymentAmountInputState(input, validation, payment.isEditing);
-
-    const balanceCell = input.closest('tr')?.querySelector('[data-role="payment-balance"]');
-    if (balanceCell) {
-      balanceCell.textContent = validation.isValid
-        ? formatPeso(getPaymentRowBalance(renderedRow || payment, validation.value))
-        : '--';
-    }
-  });
-
-  container.addEventListener('keydown', (event) => {
-    const input = event.target.closest('.payment-amount-input[data-role="amount-paid"]');
-    if (!input || event.key !== 'Enter') return;
-
-    const billingId = toNumber(input.getAttribute('data-billing-id'), 0);
-    const payment = getPaymentCacheEntry(billingId);
-    if (!payment) return;
-
-    if (!payment.isEditing) {
-      event.preventDefault();
-      return;
-    }
-
-    event.preventDefault();
-    savePaymentRow(billingId);
-  });
-
-  container.addEventListener('blur', (event) => {
-    const input = event.target.closest('.payment-amount-input[data-role="amount-paid"]');
-    if (!input) return;
-
-    const billingId = toNumber(input.getAttribute('data-billing-id'), 0);
-    const payment = getPaymentCacheEntry(billingId);
-    if (!payment || !payment.isEditing || isSavingPayment) return;
-
-    const validation = validateAmountPaidInput(payment.draftAmountPaid);
-    if (validation.hasValue && !validation.isValid) {
-      setPaymentAmountInputState(input, validation, true);
-      showNotification(validation.message, 'error');
-      return;
-    }
-
-    if (validation.isValid) {
-      savePaymentRow(billingId);
-      return;
-    }
-
-    payment.draftAmountPaid = '';
-    payment.DraftAmountPaid = '';
-    payment.isEditing = false;
-    payment.IsEditing = false;
-    renderRows();
-  }, true);
 }
 
 function setupPaginationActions() {
@@ -820,12 +788,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupSidebar();
   setupFilters();
   setupRowActions();
+  setupPaymentDialog();
   setupPaginationActions();
 
   try {
     await loadData();
   } catch (error) {
     console.error(error);
-    showNotification('Failed to load payment data from API.', 'error');
+    showNotification('Could not load the payments. Please refresh the page.', 'error');
   }
 });

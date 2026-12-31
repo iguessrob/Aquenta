@@ -26,6 +26,12 @@ BEGIN
     END IF;
 END $$;
 
+-- Mother meters added while an older server was running were saved without their type
+UPDATE tbl_concessioner
+SET accounttype = 'Mother Meter'
+WHERE accountnumber ILIKE 'ACC-MOTHER-%'
+  AND accounttype <> 'Mother Meter';
+
 -- 1. Concessioner ordering view (Purok 1..7 numeric sort, fallback 9999)
 CREATE OR REPLACE VIEW vw_concessionerordered AS
 SELECT

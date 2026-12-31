@@ -31,9 +31,14 @@ namespace AquentaAPI.Controllers
             {
                 return Ok(concessionerServices.Add(concessioner));
             }
-            catch (Exception ex)
+            catch (InvalidOperationException ex)
             {
                 return BadRequest(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                return StatusCode(500, new { message = "Something went wrong. Please try again." });
             }
         }
 

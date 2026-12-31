@@ -47,32 +47,38 @@
     const baseUrl = getApiBaseUrl();
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
     const fullUrl = `${baseUrl}${normalizedPath}`;
-    console.log('[API-CLIENT] Attempting request to:', fullUrl);
-    const response = await fetch(fullUrl, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options && options.headers ? options.headers : {}),
-        ...(() => {
-          const userJson = localStorage.getItem('aquentaUser');
-          if (userJson) {
-            try {
-              const user = JSON.parse(userJson);
-              if (user.token) {
-                return { 'Authorization': `Bearer ${user.token}` };
-              }
-            } catch (e) { /* ignore */ }
-          }
-          return {};
-        })()
-      },
-      ...options,
-    });
+    let response;
+    try {
+      response = await fetch(fullUrl, {
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options && options.headers ? options.headers : {}),
+          ...(() => {
+            const userJson = localStorage.getItem('aquentaUser');
+            if (userJson) {
+              try {
+                const user = JSON.parse(userJson);
+                if (user.token) {
+                  return { 'Authorization': `Bearer ${user.token}` };
+                }
+              } catch (e) { /* ignore */ }
+            }
+            return {};
+          })()
+        },
+        ...options,
+      });
+    } catch (error) {
+      console.error(error);
+      throw new Error('Could not connect. Check your internet connection and try again.');
+    }
 
     if (!response.ok) {
       let friendlyMessage = '';
       try {
         const errorText = await response.text();
-        if (errorText) {
+        // Server faults can carry internal details, so only their general message is shown
+        if (errorText && response.status < 500) {
           try {
             const errorObj = JSON.parse(errorText);
             if (errorObj && errorObj.message) {
@@ -101,7 +107,7 @@
         } else if (response.status >= 500) {
           friendlyMessage = "A system error occurred. Please try again later.";
         } else {
-          friendlyMessage = `An unexpected error occurred (Status: ${response.status}).`;
+          friendlyMessage = 'Something went wrong. Please try again.';
         }
       }
 

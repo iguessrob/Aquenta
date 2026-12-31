@@ -163,9 +163,13 @@ namespace AquentaLibrary.Repositories
 
         public IEnumerable<dynamic> DistributePayment(int concessionerId, decimal amountPaid, int currentBillingId)
         {
-            if (amountPaid <= 0)
+            if (amountPaid < 0.01m)
             {
-                throw new InvalidOperationException("Amount paid must be greater than zero.");
+                throw new InvalidOperationException("Amount paid must be at least ₱0.01.");
+            }
+            if (decimal.Round(amountPaid, 2) != amountPaid)
+            {
+                throw new InvalidOperationException("Amount paid can only have two decimal places.");
             }
 
             using var conn = CreateConnection();
@@ -202,7 +206,9 @@ namespace AquentaLibrary.Repositories
                 if (amountPaid > totalOutstanding)
                 {
                     throw new InvalidOperationException(
-                        $"Amount paid ({amountPaid}) exceeds total outstanding ({totalOutstanding}).");
+                        totalOutstanding > 0
+                            ? $"This customer only owes ₱{totalOutstanding:N2}. Enter that amount or less."
+                            : "This customer has no unpaid bill.");
                 }
 
                 decimal remaining = amountPaid;
@@ -225,11 +231,14 @@ namespace AquentaLibrary.Repositories
                         },
                         transaction: tx);
 
-                    string newStatus = (row.ExistingPaid + apply >= row.BillTotal) ? "Paid" : "Unpaid";
-                    conn.Execute(
-                        "UPDATE tbl_billing SET billstatus = @BillStatus WHERE billingid = @BillingId;",
-                        new { BillStatus = newStatus, row.BillingId },
-                        transaction: tx);
+                    // A bill that is still short keeps its status, so one accepted as Paid stays accepted
+                    if (row.ExistingPaid + apply >= row.BillTotal)
+                    {
+                        conn.Execute(
+                            "UPDATE tbl_billing SET billstatus = 'Paid' WHERE billingid = @BillingId;",
+                            new { row.BillingId },
+                            transaction: tx);
+                    }
 
                     remaining -= apply;
                 }
@@ -293,7 +302,11 @@ namespace AquentaLibrary.Repositories
 
                 conn.Execute(
                     @"UPDATE tbl_billing b
-                      SET billstatus = 'Unpaid'
+                      SET billstatus = CASE
+                          WHEN b.billstatus = 'Partial'
+                               AND EXISTS (SELECT 1 FROM tbl_payment p WHERE p.billingid = b.billingid AND p.amountpaid > 0) THEN 'Partial'
+                          ELSE 'Unpaid'
+                      END
                       WHERE b.billingid = ANY(@BillingIds)
                         AND b.billamount + COALESCE(b.penalty, 0.00)
                             > COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = b.billingid), 0.00);",

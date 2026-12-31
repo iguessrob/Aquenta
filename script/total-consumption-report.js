@@ -86,7 +86,7 @@
 
   function getApi() {
     if (!window.AquentaApiClient) {
-      throw new Error('API client is not loaded. Please include script/api-client.js');
+      throw new Error('The page did not load completely. Please refresh the page.');
     }
     return window.AquentaApiClient;
   }
@@ -145,7 +145,9 @@
   }
 
   function isMotherMeterRecord(item) {
-    return (item.accountType ?? item.AccountType) === 'Mother Meter';
+    // The account number also tells, for when the server has not sent the type
+    return (item.accountType ?? item.AccountType) === 'Mother Meter'
+      || /^ACC-MOTHER-/i.test(String(item.accountNumber ?? item.AccountNumber ?? '').trim());
   }
 
   function aggregateFromBillingSummary(rows, targetYear) {

@@ -249,7 +249,7 @@
       const collection = payments.reduce((sum, p) => sum + toNumber(pick(p, ['amountPaid', 'AmountPaid'], 0)), 0);
       const hasCollection = payments.length > 0;
       const datePaid = hasCollection ? formatDate(pick(payments[0], ['datePaid', 'DatePaid'])) : '';
-      const balance = Math.max(0, totalBill - collection);
+      const balance = toNumber(pick(bill, ['balance', 'Balance'], 0));
       const balanceDisplay = formatPeso(balance);
       const balanceClass = balance > 0 ? 'billing-balance-due' : '';
 
@@ -276,11 +276,7 @@
       const penalty = toNumber(pick(bill, ['penalty', 'Penalty'], 0));
       const totalBill = billAmount + penalty;
 
-      const bId = pick(bill, ['billingId', 'BillingId']);
-      const payments = paymentCache.filter(p => toNumber(pick(p, ['billingId', 'BillingId'])) === bId);
-      const collection = payments.reduce((sum, p) => sum + toNumber(pick(p, ['amountPaid', 'AmountPaid'], 0)), 0);
-
-      const balance = Math.max(0, totalBill - collection);
+      const balance = toNumber(pick(bill, ['balance', 'Balance'], 0));
 
       totalBilling += totalBill;
       totalBalance += balance;
@@ -363,7 +359,7 @@
       const collection = payments.reduce((sum, p) => sum + toNumber(pick(p, ['amountPaid', 'AmountPaid'], 0)), 0);
       const datePaid = payments.length > 0 ? formatDate(pick(payments[0], ['datePaid', 'DatePaid'])) : '--';
 
-      const balance = Math.max(0, totalBill - collection);
+      const balance = toNumber(pick(bill, ['balance', 'Balance'], 0));
 
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -462,7 +458,7 @@
         window.showNotification(`Password reset to ${newPassword}. Please tell the customer.`, 'success');
       } catch (error) {
         console.error('Reset password failed:', error);
-        window.showNotification('Failed to reset password: ' + (error.message || 'Unknown error'), 'error');
+        window.showNotification(error.message || 'Could not reset the password.', 'error');
       } finally {
         confirmResetBtn.disabled = false;
       }
@@ -502,7 +498,7 @@
       } catch (error) {
         console.error('Delete concessioner failed:', error);
         if (window.showNotification) {
-          window.showNotification('Failed to delete concessioner: ' + (error.message || 'Unknown error'), 'error');
+          window.showNotification(error.message || 'Could not delete the customer.', 'error');
         } else {
           window.alert('Failed to delete concessioner: ' + (error.message || 'Unknown error'));
         }

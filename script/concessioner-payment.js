@@ -36,7 +36,7 @@ async function loadPayments(concessionerId) {
     renderPayments(paymentList);
   } catch (err) {
     console.error('Failed to load payments:', err);
-    document.getElementById('paymentTableContent').innerHTML = '<div class="empty-state"><p class="empty-state-text">Unable to load payment data. Make sure the API is running.</p></div>';
+    document.getElementById('paymentTableContent').innerHTML = '<div class="empty-state"><p class="empty-state-text">Unable to load payment data. Please try again later.</p></div>';
   }
 }
 

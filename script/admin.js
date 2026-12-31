@@ -135,7 +135,9 @@ function resolveBillingDate(item, periodById) {
 }
 
 function isMotherMeterConcessioner(item) {
-  return (item.accountType ?? item.AccountType) === 'Mother Meter';
+  // The account number also tells, for when the server has not sent the type
+  return (item.accountType ?? item.AccountType) === 'Mother Meter'
+    || /^ACC-MOTHER-/i.test(String(item.accountNumber ?? item.AccountNumber ?? '').trim());
 }
 
 function getLatestPeriodId(periodList, billingList) {
@@ -176,22 +178,13 @@ function computePendingCollections(billingList, paymentList, periodList, concess
       .map((c) => toNumber(c.concessionerId ?? c.ConcessionerID ?? c.ConcessionerId))
   );
 
-  const paidByBillingId = new Map();
-  (paymentList || []).forEach((payment) => {
-    const billingId = toNumber(payment.billingId ?? payment.BillingID ?? payment.BillingId);
-    const amountPaid = toNumber(payment.amountPaid ?? payment.AmountPaid);
-    paidByBillingId.set(billingId, (paidByBillingId.get(billingId) || 0) + amountPaid);
-  });
-
   let total = 0;
   let latestMonth = 0;
   (billingList || []).forEach((bill) => {
     const customerId = toNumber(bill.concessionerId ?? bill.concessionerID ?? bill.ConcessionerID ?? bill.ConcessionerId);
     if (!customerIds.has(customerId)) return;
 
-    const billingId = toNumber(bill.billingId ?? bill.BillingID ?? bill.BillingId);
-    const billed = toNumber(bill.billAmount ?? bill.BillAmount) + toNumber(bill.penalty ?? bill.Penalty);
-    const remaining = Math.max(0, billed - (paidByBillingId.get(billingId) || 0));
+    const remaining = toNumber(bill.balance ?? bill.Balance);
 
     total += remaining;
     if (toNumber(bill.periodId ?? bill.PeriodID ?? bill.PeriodId) === latestPeriodId) latestMonth += remaining;
@@ -260,11 +253,13 @@ function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear
         monthIndex,
         receivable: 0,
         collection: 0,
+        balance: 0,
       });
     }
 
     const bucket = bucketByYearMonth.get(bucketKey);
     bucket.receivable += toNumber(item.billAmount ?? item.BillAmount) + toNumber(item.penalty ?? item.Penalty);
+    bucket.balance += toNumber(item.balance ?? item.Balance);
 
     const billingId = toNumber(item.billingId ?? item.BillingID ?? item.BillingId);
     if (billingId > 0) {
@@ -288,13 +283,13 @@ function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear
 
     monthlyDataForSelectedYear[bucket.monthIndex].totalAccountReceivable = bucket.receivable;
     monthlyDataForSelectedYear[bucket.monthIndex].collection = bucket.collection;
-    monthlyDataForSelectedYear[bucket.monthIndex].balance = bucket.receivable - bucket.collection;
+    monthlyDataForSelectedYear[bucket.monthIndex].balance = bucket.balance;
   });
 
   const latestYear = latestDate.getFullYear();
   const latestMonthIndex = latestDate.getMonth();
   const latestBucketKey = `${latestYear}-${latestMonthIndex}`;
-  const latestBucket = bucketByYearMonth.get(latestBucketKey) || { receivable: 0, collection: 0 };
+  const latestBucket = bucketByYearMonth.get(latestBucketKey) || { receivable: 0, collection: 0, balance: 0 };
 
   const totalMonthlyAccountReceivable = latestBucket.receivable;
   const totalMonthlyCollection = latestBucket.collection;
@@ -311,7 +306,7 @@ function buildFallbackDashboardMetrics(billings, payments, periods, selectedYear
     latestMonthIndex,
     totalMonthlyAccountReceivable,
     totalMonthlyCollection,
-    latestMonthPendingCollections: totalMonthlyAccountReceivable - totalMonthlyCollection,
+    latestMonthPendingCollections: latestBucket.balance,
     totalAnnualAccountReceivable,
     monthlyDataForSelectedYear,
     totalAnnualAccountReceivableForSelectedYear,
@@ -1147,7 +1142,7 @@ if (currentUser) {
 
   loadDashboardData().catch(error => {
     console.error('Failed to load dashboard data:', error);
-    alert('Failed to load dashboard data from API. Check if the backend is running on http://localhost:5024.');
+    showNotification('Could not load the dashboard. Please refresh the page.', 'error');
   });
 
   const waterDistributionViewMore = document.getElementById('waterDistributionViewMore');
