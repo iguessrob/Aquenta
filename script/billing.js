@@ -475,7 +475,7 @@ async function saveReadingFromInput(input) {
 
 function getApi() {
   if (!window.AquentaApiClient) {
-    throw new Error('API client is not loaded. Please include script/api-client.js');
+    throw new Error('The page did not load completely. Please refresh the page.');
   }
   return window.AquentaApiClient;
 }
@@ -576,7 +576,9 @@ function getBillingAmountForRow(isActive, categoryId, consumption, hasReading) {
 }
 
 function isMotherMeterConcessioner(concessioner) {
-  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
+  // The account number also tells, for when the server has not sent the type
+  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter'
+    || /^ACC-MOTHER-/i.test(String(pick(concessioner, ['accountNumber', 'AccountNumber'], '')).trim());
 }
 
 function escapeHtml(value) {
@@ -2024,6 +2026,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadBilling(true);
   } catch (error) {
     console.error(error);
-    notifyBilling('Failed to load billing data from API.', 'error');
+    notifyBilling('Could not load the bills. Please refresh the page.', 'error');
   }
 });

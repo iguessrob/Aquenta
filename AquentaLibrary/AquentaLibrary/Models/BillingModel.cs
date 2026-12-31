@@ -50,11 +50,22 @@ namespace AquentaLibrary.Models
         public DateTime PeriodEnd { get; set; }
 
         [NotMapped]
+        public decimal AmountPaid { get; set; }
+
+        // What is still owed on this bill
+        [NotMapped]
+        public decimal Balance => string.Equals(BillStatus, "Paid", StringComparison.OrdinalIgnoreCase)
+            ? 0
+            : Math.Max(0, BillAmount + Penalty - AmountPaid);
+
+        [NotMapped]
         public string DisplayStatus
         {
             get
             {
-                if (string.Equals(BillStatus, "Paid", StringComparison.OrdinalIgnoreCase))
+                // "Partial" is a short payment the admin accepted as Paid: no late fee, but the rest is still arrears
+                if (string.Equals(BillStatus, "Paid", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(BillStatus, "Partial", StringComparison.OrdinalIgnoreCase))
                 {
                     return "Paid";
                 }
@@ -79,11 +90,11 @@ namespace AquentaLibrary.Models
 
                 if (DateTime.Now < thresholdDate)
                 {
-                    return "Pending";
+                    return AmountPaid > 0 ? "Partial" : "Pending";
                 }
                 else
                 {
-                    return "Unpaid";
+                    return "Overdue";
                 }
             }
             set

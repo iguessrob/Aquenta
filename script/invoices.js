@@ -27,7 +27,7 @@ function escapeHtml(value) {
 
 function getApi() {
   if (!window.AquentaApiClient) {
-    throw new Error('API client is not loaded. Please include script/api-client.js');
+    throw new Error('The page did not load completely. Please refresh the page.');
   }
 
   return window.AquentaApiClient;
@@ -48,7 +48,9 @@ function pick(obj, keys, fallback = undefined) {
 
 // The mother meter only tracks water; it is never billed or paid
 function isMotherMeterConcessioner(concessioner) {
-  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter';
+  // The account number also tells, for when the server has not sent the type
+  return pick(concessioner, ['accountType', 'AccountType'], '') === 'Mother Meter'
+    || /^ACC-MOTHER-/i.test(String(pick(concessioner, ['accountNumber', 'AccountNumber'], '')).trim());
 }
 
 function getConcessionerDisplayName(concessioner, user) {
@@ -564,13 +566,6 @@ function buildInvoiceRows() {
   const userMap = new Map(userCache.map((user) => [toNumber(pick(user, ['userId', 'UserId', 'userID', 'UserID'], 0), 0), user]));
   const categoryMap = new Map(categoryCache.map((cat) => [toNumber(pick(cat, ['categoryId', 'CategoryId'], 0), 0), String(pick(cat, ['categoryName', 'CategoryName'], '')).trim()]));
 
-  const paymentByBilling = new Map();
-  paymentCache.forEach((payment) => {
-    const billingId = toNumber(pick(payment, ['billingId', 'BillingId'], 0), 0);
-    const amountPaid = toNumber(pick(payment, ['amountPaid', 'AmountPaid'], 0), 0);
-    paymentByBilling.set(billingId, (paymentByBilling.get(billingId) || 0) + amountPaid);
-  });
-
   const periodOrder = new Map();
   [...periodCache]
     .sort((a, b) => {
@@ -634,12 +629,7 @@ function buildInvoiceRows() {
         return order > 0 && order < selectedOrder;
       })
       .reduce((sum, billing) => {
-        const billingId = toNumber(pick(billing, ['billingId', 'BillingId', 'billingID', 'BillingID'], 0), 0);
-        const billAmount = toNumber(pick(billing, ['billAmount', 'BillAmount'], 0), 0);
-        const penalty = toNumber(pick(billing, ['penalty', 'Penalty'], 0), 0);
-        const paid = paymentByBilling.get(billingId) || 0;
-        const balance = Math.max(0, billAmount + penalty - paid);
-        return sum + balance;
+        return sum + toNumber(pick(billing, ['balance', 'Balance'], 0), 0);
       }, 0);
 
     const amount = selectedBilling ? toNumber(pick(selectedBilling, ['billAmount', 'BillAmount'], 0), 0) : 0;
@@ -899,6 +889,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadData();
   } catch (error) {
     console.error(error);
-    showNotification('Failed to load invoice data from API.', 'error');
+    showNotification('Could not load the invoices. Please refresh the page.', 'error');
   }
 });

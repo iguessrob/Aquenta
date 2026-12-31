@@ -41,6 +41,22 @@ namespace AquentaAPI.Controllers
             }
         }
 
+        [HttpPut("{id}/paid")]
+        public ActionResult SetPaidStatus(int id, [FromQuery] bool isPaid)
+        {
+            var role = HttpContext.Items["UserRole"]?.ToString();
+            if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)) return Unauthorized("Administrative privileges required.");
+            try
+            {
+                billingServices.SetPaidStatus(id, isPaid);
+                return Ok(true);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+        }
+
         [HttpGet]
         public ActionResult GetAllBilling()
         {

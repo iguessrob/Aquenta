@@ -140,7 +140,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     
         if (!window.AquentaApiClient) {
-            alert('API client is not loaded. Please refresh the page.');
+            showCredentialError('The page did not load completely. Please refresh the page.');
             return;
         }
     

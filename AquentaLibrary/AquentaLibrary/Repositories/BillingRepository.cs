@@ -40,7 +40,7 @@ namespace AquentaLibrary.Repositories
         /// <summary>
         /// The mother meter only tracks water, so its readings are saved without any charge.
         /// </summary>
-        private static void ClearMotherMeterCharges(NpgsqlConnection conn, NpgsqlTransaction? tx, BillingModel billing)
+        private static bool ClearMotherMeterCharges(NpgsqlConnection conn, NpgsqlTransaction? tx, BillingModel billing)
         {
             bool isMotherMeter = conn.ExecuteScalar<bool>(@"
                 SELECT EXISTS (
@@ -49,10 +49,11 @@ namespace AquentaLibrary.Repositories
                     WHERE c.concessionerid = @ConcessionerID
                       AND c.accounttype = 'Mother Meter'
                 );", new { billing.ConcessionerID }, tx);
-            if (!isMotherMeter) return;
+            if (!isMotherMeter) return false;
 
             billing.BillAmount = 0;
             billing.Penalty = 0;
+            return true;
         }
 
         private static void ValidateReadings(BillingModel billing)
@@ -79,6 +80,7 @@ namespace AquentaLibrary.Repositories
                 INNER JOIN tbl_period per ON per.periodid = b.periodid
                 CROSS JOIN (SELECT periodend FROM tbl_period WHERE periodid = @PeriodId) cur
                 WHERE b.concessionerid = @ConcessionerID
+                  AND b.billstatus <> 'Partial' -- short payment accepted by the admin
                   AND b.billamount + COALESCE(b.penalty, 0.00)
                       > COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = b.billingid), 0.00);";
 
@@ -99,6 +101,7 @@ namespace AquentaLibrary.Repositories
                     (b.currentreading - b.prevreading) AS consumption,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
+                    COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
                     b.billstatus,
                     b.createdat,
                     p.periodstart,
@@ -124,6 +127,7 @@ namespace AquentaLibrary.Repositories
                     (b.currentreading - b.prevreading) AS consumption,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
+                    COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
                     b.billstatus,
                     b.createdat,
                     p.periodstart,
@@ -149,6 +153,7 @@ namespace AquentaLibrary.Repositories
                     (b.currentreading - b.prevreading) AS consumption,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
+                    COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
                     b.billstatus,
                     b.createdat,
                     p.periodstart,
@@ -175,6 +180,7 @@ namespace AquentaLibrary.Repositories
                     (b.currentreading - b.prevreading) AS consumption,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
+                    COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
                     b.billstatus,
                     b.createdat,
                     p.periodstart,
@@ -258,6 +264,7 @@ namespace AquentaLibrary.Repositories
                     billstatus = CASE
                         WHEN COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = @BillingId), 0.00)
                              >= @BillAmount + @Penalty THEN 'Paid'
+                        WHEN billstatus = 'Partial' THEN 'Partial'
                         ELSE 'Unpaid'
                     END,
                     createdat = CASE WHEN @CreatedAt > TIMESTAMP '1900-01-01' THEN @CreatedAt ELSE createdat END
@@ -267,8 +274,18 @@ namespace AquentaLibrary.Repositories
 
             using var conn = CreateConnection();
             conn.Open();
-            ClearMotherMeterCharges(conn, null, billing);
-            return conn.Execute(sql, new
+            using var tx = conn.BeginTransaction();
+            var current = LockBill(conn, tx, billing.BillingId);
+            bool isMotherMeter = ClearMotherMeterCharges(conn, tx, billing);
+
+            decimal newTotal = billing.BillAmount + billing.Penalty;
+            if (!isMotherMeter && newTotal < current.Total && newTotal < current.Paid)
+            {
+                throw new InvalidOperationException(
+                    $"₱{current.Paid:N2} was already paid on this bill, so it cannot be lowered to ₱{newTotal:N2}. Undo the payment first.");
+            }
+
+            int affected = conn.Execute(sql, new
             {
                 billing.BillingId,
                 billing.ConcessionerID,
@@ -279,7 +296,56 @@ namespace AquentaLibrary.Repositories
                 billing.BillAmount,
                 billing.Penalty,
                 billing.CreatedAt
-            });
+            }, tx);
+            tx.Commit();
+            return affected;
+        }
+
+        private sealed class BillState
+        {
+            public decimal Total { get; set; }
+            public decimal Paid { get; set; }
+        }
+
+        private static BillState LockBill(NpgsqlConnection conn, NpgsqlTransaction tx, int billingId)
+        {
+            // Same lock as payments, so the amounts cannot change while the bill is being edited
+            conn.Execute(@"
+                SELECT 1 FROM tbl_concessioner
+                WHERE concessionerid = (SELECT concessionerid FROM tbl_billing WHERE billingid = @BillingId)
+                FOR UPDATE;", new { BillingId = billingId }, tx);
+
+            return conn.QuerySingleOrDefault<BillState>(@"
+                SELECT b.billamount + COALESCE(b.penalty, 0.00) AS Total,
+                       COALESCE((SELECT SUM(p.amountpaid) FROM tbl_payment p WHERE p.billingid = b.billingid), 0.00) AS Paid
+                FROM tbl_billing b
+                WHERE b.billingid = @BillingId;", new { BillingId = billingId }, tx)
+                ?? throw new InvalidOperationException("Bill not found. Refresh the page and try again.");
+        }
+
+        /// <summary>
+        /// Lets the admin accept a partial payment as Paid, or take that back.
+        /// It only spares the customer the late fee: what is left on the bill is still arrears.
+        /// </summary>
+        public void SetPaidStatus(int billingId, bool isPaid)
+        {
+            using var conn = CreateConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction();
+            var current = LockBill(conn, tx, billingId);
+
+            if (isPaid && current.Paid <= 0)
+            {
+                throw new InvalidOperationException("This bill has no payment yet. Add the payment first.");
+            }
+            if (current.Paid >= current.Total)
+            {
+                throw new InvalidOperationException("This bill is already fully paid.");
+            }
+
+            conn.Execute("UPDATE tbl_billing SET billstatus = @Status WHERE billingid = @BillingId;",
+                new { Status = isPaid ? "Partial" : "Unpaid", BillingId = billingId }, tx);
+            tx.Commit();
         }
 
         public int DeleteBillingSP(int id)

@@ -94,9 +94,14 @@ namespace AquentaAPI.Controllers
                     request.CurrentBillingID);
                 return Ok(result);
             }
-            catch (Exception ex)
+            catch (InvalidOperationException ex)
             {
                 return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                return StatusCode(500, new { message = "Something went wrong. Please try again." });
             }
         }
 
@@ -111,9 +116,14 @@ namespace AquentaAPI.Controllers
                 var result = paymentServices.ReverseDistribution(request.ConcessionerID);
                 return Ok(result);
             }
-            catch (Exception ex)
+            catch (InvalidOperationException ex)
             {
                 return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                return StatusCode(500, new { message = "Something went wrong. Please try again." });
             }
         }
     }

@@ -175,7 +175,7 @@ async function handleChangePasswordSubmit(onDone) {
     });
 
     if (typeof onDone === 'function') onDone();
-    showNotification('Password changed successfully.', 'success', 3000);
+    showNotification('Password changed successfully.', 'success');
   } catch (error) {
     console.error('Failed to change password:', error);
     showModalMessage(error.message || 'Failed to change password. Please try again.', 'error');
@@ -246,35 +246,6 @@ function showModalMessage(message, type) {
   } else if (type === 'success') {
     messageEl.classList.add('success');
   }
-}
-
-function showNotification(message, type, duration) {
-  var container = document.getElementById('notificationContainer');
-  if (!container) return;
-
-  var safeType = type || 'info';
-  var timeout = typeof duration === 'number' ? duration : 4000;
-  var notification = document.createElement('div');
-  notification.className = 'notification ' + safeType;
-
-  var iconSvg = '';
-  if (safeType === 'success') {
-    iconSvg = '<svg class="notification-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>';
-  } else if (safeType === 'error') {
-    iconSvg = '<svg class="notification-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
-  } else {
-    iconSvg = '<svg class="notification-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
-  }
-
-  notification.innerHTML = iconSvg + '<span class="notification-message">' + escHtml(message) + '</span>';
-  container.appendChild(notification);
-
-  setTimeout(function () {
-    notification.classList.add('removing');
-    setTimeout(function () {
-      notification.remove();
-    }, 300);
-  }, timeout);
 }
 
 function escHtml(str) {

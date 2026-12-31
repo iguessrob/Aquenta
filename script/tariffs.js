@@ -14,7 +14,7 @@ let currentTariffType = '';
 
 function getApi() {
   if (!window.AquentaApiClient) {
-    throw new Error('API client is not loaded. Please include script/api-client.js');
+    throw new Error('The page did not load completely. Please refresh the page.');
   }
   return window.AquentaApiClient;
 }
@@ -300,7 +300,7 @@ function setupVersionControls() {
         await api.post(`/TariffVersion/set-active/${id}`);
 
         await loadTariffVersions(id);
-        showNotification(`Preset is now the active tariff version.`, 'success');
+        showNotification(`${selected.versionName ?? selected.VersionName ?? 'This'} is now the active tariff version.`, 'success');
       } catch (error) {
         console.error(error);
         showNotification(error.message || 'Failed to set active version.', 'error');

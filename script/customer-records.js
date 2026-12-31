@@ -48,7 +48,7 @@
 
   function getApi() {
     if (!window.AquentaApiClient) {
-      throw new Error('API client is not loaded. Please include script/api-client.js');
+      throw new Error('The page did not load completely. Please refresh the page.');
     }
     return window.AquentaApiClient;
   }
@@ -67,8 +67,15 @@
     if (nameInput) nameInput.placeholder = type === MOTHER_METER ? 'Example: Purok 1 Main' : 'Enter first name';
   }
 
+  // The account number also tells, for when the server has not sent the type
+  function getAccountType(concessioner) {
+    const isMother = pickValue(concessioner, ['accountType', 'AccountType'], '') === MOTHER_METER
+      || /^ACC-MOTHER-/i.test(String(pickValue(concessioner, ['accountNumber', 'AccountNumber'], '')).trim());
+    return isMother ? MOTHER_METER : 'Concessioner';
+  }
+
   function getMotherMeters(concessioners) {
-    return (concessioners || []).filter((c) => pickValue(c, ['accountType', 'AccountType'], '') === MOTHER_METER);
+    return (concessioners || []).filter((c) => getAccountType(c) === MOTHER_METER);
   }
 
   // Mother meter accounts all follow ACC-MOTHER-0001, ACC-MOTHER-0002, ...
@@ -218,7 +225,7 @@
       membershipId,
       districtId,
       accountNumber,
-      accountType: pickValue(concessioner, ['accountType', 'AccountType'], 'Concessioner'),
+      accountType: getAccountType(concessioner),
       firstName,
       lastName,
       // "N/A" means there is no last name to show
@@ -307,9 +314,9 @@
     const categoryId = findLookupIdByName(lookups.categories, ['categoryId', 'CategoryId', 'categoryID', 'CategoryID'], ['categoryName', 'CategoryName'], data.rateClassification);
     const membershipId = findLookupIdByName(lookups.memberships, ['membershipId', 'MembershipId', 'membershipID', 'MembershipID'], ['membershipName', 'MembershipName'], data.membership);
 
-    if (!districtId) throw new Error('Selected district not found in database.');
-    if (!categoryId) throw new Error('Selected rate classification not found in database.');
-    if (!membershipId) throw new Error('Selected membership not found in database.');
+    if (!districtId) throw new Error('The selected district was not found. Please refresh the page.');
+    if (!categoryId) throw new Error('The selected rate classification was not found. Please refresh the page.');
+    if (!membershipId) throw new Error('The selected membership was not found. Please refresh the page.');
 
     const userId = await ensureConcessionerUser(data);
 
@@ -332,7 +339,7 @@
     const createdList = await getCustomers();
     const created = createdList.find((c) => String(c.accountNumber).trim().toLowerCase() === String(data.accountNumber).trim().toLowerCase());
     if (!created) {
-      throw new Error('Customer saved but failed to fetch created record.');
+      throw new Error('The customer was saved. Please refresh the page to see the record.');
     }
     return created;
   }
@@ -350,9 +357,9 @@
     const categoryId = findLookupIdByName(lookups.categories, ['categoryId', 'CategoryId', 'categoryID', 'CategoryID'], ['categoryName', 'CategoryName'], updates.rateClassification);
     const membershipId = findLookupIdByName(lookups.memberships, ['membershipId', 'MembershipId', 'membershipID', 'MembershipID'], ['membershipName', 'MembershipName'], updates.membership);
 
-    if (!districtId) throw new Error('Selected district not found in database.');
-    if (!categoryId) throw new Error('Selected rate classification not found in database.');
-    if (!membershipId) throw new Error('Selected membership not found in database.');
+    if (!districtId) throw new Error('The selected district was not found. Please refresh the page.');
+    if (!categoryId) throw new Error('The selected rate classification was not found. Please refresh the page.');
+    if (!membershipId) throw new Error('The selected membership was not found. Please refresh the page.');
 
     const userId = Number(pickValue(existing, ['userId', 'UserId'], 0));
     const user = await api.get(`/User/${userId}`);
@@ -505,7 +512,7 @@
       applyAllFilters();
     } catch (error) {
       console.error(error);
-      window.showNotification('Failed to load customer records from API.', 'error');
+      window.showNotification('Could not load the customer records. Please refresh the page.', 'error');
     }
 
     if (searchInput) searchInput.addEventListener('input', applyAllFilters);
@@ -692,7 +699,7 @@
         if (!account || isDeleted) return false;
         if (account === normalizedAccount) return true;
         // ACC-MOTHER-0002 and 0002 are different accounts, so digits are only compared between concessioners
-        if (data.accountType === MOTHER_METER || pickValue(c, ['accountType', 'AccountType'], '') === MOTHER_METER) return false;
+        if (data.accountType === MOTHER_METER || getAccountType(c) === MOTHER_METER) return false;
         return (numericExisting && numericNormalizedAccount && numericExisting === numericNormalizedAccount);
       });
       if (duplicate) {
@@ -957,7 +964,7 @@
             } catch (error) {
               console.error('Reset password failed:', error);
               if (window.showNotification) {
-                window.showNotification('Failed to reset password: ' + (error.message || 'Unknown error'), 'error');
+                window.showNotification(error.message || 'Could not reset the password.', 'error');
               } else {
                 window.alert('Failed to reset password: ' + (error.message || 'Unknown error'));
               }

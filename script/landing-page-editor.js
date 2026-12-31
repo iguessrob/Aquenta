@@ -360,7 +360,7 @@
 
   async function fetchLandingPageWithRetry(maxAttempts = 4, delayMs = 600) {
     if (!(window.AquentaApiClient && typeof window.AquentaApiClient.getLandingPage === 'function')) {
-      throw new Error('API client is not available.');
+      throw new Error('The page did not load completely. Please refresh the page.');
     }
 
     let lastError = null;
@@ -383,7 +383,7 @@
       const payload = await fetchLandingPageWithRetry();
       if (payload) {
         applyState(payload);
-        setStatus('Loaded landing-page content from the API.', 'success');
+        setStatus('Landing page content loaded.', 'success');
         return;
       }
     } catch (error) {
@@ -391,7 +391,7 @@
     }
 
     applyState(blankState);
-    setStatus('Unable to load landing-page content from the API.', 'warning');
+    setStatus('Could not load the landing page content. Please refresh the page.', 'warning');
   }
 
   async function saveContent() {
@@ -406,17 +406,17 @@
       try {
         await window.AquentaApiClient.saveLandingPage(payload);
         await loadContent();
-        setStatus('Landing-page content saved to the API.', 'success');
+        setStatus('Landing page saved.', 'success');
         return;
       } catch (error) {
         const errorMessage = error && error.message ? error.message : String(error);
         console.error('Failed to save landing page content to API:', error);
-        setStatus(`Unable to save: ${errorMessage}`, 'warning');
+        setStatus(errorMessage, 'error');
         return;
       }
     }
 
-    setStatus('API client is not available.', 'warning');
+    setStatus('The page did not load completely. Please refresh the page.', 'warning');
   }
 
   function resetContent() {
