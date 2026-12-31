@@ -7,8 +7,14 @@
   const disconnectionTableBody = document.getElementById('disconnectionTableBody');
   const recordCountText = document.querySelector('.table-footer p');
   const disconnectionMonthFilter = document.getElementById('disconnectionMonthFilter');
+  const disconnectionSearch = document.getElementById('disconnectionSearch');
+  const disconnectionDistrictFilter = document.getElementById('disconnectionDistrictFilter');
 
   const PAGE_SIZE = 25;
+  // Printing shows every matching customer, not only the page on screen
+  let isPrinting = false;
+  window.addEventListener('beforeprint', () => { isPrinting = true; renderDisconnectionList(filteredDisconnectionRows); });
+  window.addEventListener('afterprint', () => { isPrinting = false; renderDisconnectionList(filteredDisconnectionRows); });
   let currentPage = 1;
 
   let disconnectionRows = [];
@@ -75,13 +81,27 @@
     }
   }
 
+  function getDistrictName(row) {
+    return String(getValue(row, ['districtName', 'DistrictName'], '')).trim();
+  }
+
+  function populateDistrictFilter(rows) {
+    if (!disconnectionDistrictFilter) return;
+
+    const districts = [...new Set(rows.map(getDistrictName).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    disconnectionDistrictFilter.innerHTML = ['<option value="">District: All</option>']
+      .concat(districts.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`))
+      .join('');
+  }
+
   function renderDisconnectionList(rows) {
     const totalRecords = rows.length;
     const totalPages = Math.ceil(totalRecords / PAGE_SIZE) || 1;
     if (currentPage > totalPages) currentPage = totalPages;
 
-    const start = (currentPage - 1) * PAGE_SIZE;
-    const end = Math.min(start + PAGE_SIZE, totalRecords);
+    const start = isPrinting ? 0 : (currentPage - 1) * PAGE_SIZE;
+    const end = isPrinting ? totalRecords : Math.min(start + PAGE_SIZE, totalRecords);
     const visibleRows = rows.slice(start, end);
 
 
@@ -167,12 +187,18 @@
 
   function applyFilters() {
     const selectedMonth = Number(disconnectionMonthFilter?.value || 0);
+    const selectedDistrict = disconnectionDistrictFilter?.value || '';
+    const term = String(disconnectionSearch?.value || '').trim().toLowerCase();
 
     currentPage = 1;
     filteredDisconnectionRows = disconnectionRows.filter((row) => {
       const rowMonthCount = getMonthCount(row);
       const matchesMonth = !selectedMonth || rowMonthCount === selectedMonth;
-      return matchesMonth;
+      const matchesDistrict = !selectedDistrict || getDistrictName(row) === selectedDistrict;
+      const matchesSearch = !term
+        || String(getValue(row, ['fullName', 'FullName'], '')).toLowerCase().includes(term)
+        || String(getValue(row, ['accountNumber', 'AccountNumber'], '')).toLowerCase().includes(term);
+      return matchesMonth && matchesDistrict && matchesSearch;
     });
 
     renderDisconnectionList(filteredDisconnectionRows);
@@ -187,6 +213,7 @@
       const data = await api.get('/report/delinquent-customers');
       disconnectionRows = Array.isArray(data) ? data : [];
       populateMonthFilter(disconnectionRows);
+      populateDistrictFilter(disconnectionRows);
       applyFilters();
 
     } catch (error) {
@@ -209,6 +236,8 @@
     if (disconnectionMonthFilter) {
       disconnectionMonthFilter.addEventListener('change', applyFilters);
     }
+    if (disconnectionSearch) disconnectionSearch.addEventListener('input', applyFilters);
+    if (disconnectionDistrictFilter) disconnectionDistrictFilter.addEventListener('change', applyFilters);
     // set disconnection title to previous month and year
     try {
       const titleEl = document.querySelector('.disconnection-title');

@@ -74,7 +74,7 @@ async function loadDashboardData(concessionerId, userId, existingConcessioner) {
       renderRecentBills(billings.slice(0, 5));
 
       // 6. Check and display automated alerts
-      checkBillingAlerts(unpaidBills);
+      checkBillingAlerts(unpaidBills, concessioner.status || concessioner.Status);
     } else {
       console.warn('No billings found for concessioner:', concessionerId);
       document.getElementById('recentBillsContent').innerHTML = '<div class="empty-state"><p class="empty-state-text">No billing data available.</p></div>';
@@ -157,7 +157,7 @@ function updateDashboardStats(billings, concessioner) {
   }
 }
 
-function checkBillingAlerts(unpaidBills) {
+function checkBillingAlerts(unpaidBills, accountStatus) {
   const container = document.getElementById('billingAlerts');
   const notifBadge = document.getElementById('notifBadge');
   const notifList = document.getElementById('notifList');
@@ -176,28 +176,18 @@ function checkBillingAlerts(unpaidBills) {
   });
 
   const billDate = new Date(oldestBill.createdAt || oldestBill.CreatedAt || 0);
-  const now = new Date();
   const dateStr = billDate.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
-  
-  // Calculate difference in months
-  const monthDiff = (now.getFullYear() - billDate.getFullYear()) * 12 + (now.getMonth() - billDate.getMonth());
 
-  let alertType = null;
-  let alertTitle = '';
-  let alertMessage = '';
+  let alertType = 'reminder';
+  let alertTitle = 'PAYMENT REMINDER';
+  let alertMessage = 'Friendly reminder: Your bill from <strong>' + dateStr + '</strong> is now overdue. Please settle it at your earliest convenience.';
 
-  if (unpaidBills.length >= 3) {
+  // Same rule as the Disconnection List report: 2 or more overdue months, for accounts still connected
+  const isConnected = !['inactive', 'disconnected'].includes(String(accountStatus || '').toLowerCase());
+  if (unpaidBills.length >= 2 && isConnected) {
     alertType = 'disconnection';
     alertTitle = 'NOTICE OF DISCONNECTION';
-    alertMessage = `Your water service is scheduled for disconnection due to having <strong>${unpaidBills.length} unpaid bills</strong>. Please settle your account immediately.`;
-  } else if (monthDiff >= 2) {
-    alertType = 'disconnection';
-    alertTitle = 'NOTICE OF DISCONNECTION';
-    alertMessage = 'Your water service is scheduled for disconnection due to an outstanding balance from <strong>' + dateStr + '</strong>. Please settle your account immediately.';
-  } else if (monthDiff >= 1) {
-    alertType = 'reminder';
-    alertTitle = 'PAYMENT REMINDER';
-    alertMessage = 'Friendly reminder: Your bill from <strong>' + dateStr + '</strong> is now over 1 month old. Please settle it at your earliest convenience.';
+    alertMessage = `Your water service is scheduled for disconnection due to having <strong>${unpaidBills.length} overdue bills</strong>. Please settle your account immediately.`;
   }
 
   if (alertType) {

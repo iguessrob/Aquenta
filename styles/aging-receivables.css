@@ -424,12 +424,26 @@
     display: none !important;
   }
 
-  .main-container {
-    margin-left: 0 !important;
+  /* Let the page grow, so every row reaches the paper instead of only the first page */
+  .app-container,
+  .main-container,
+  .content {
+    display: block !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
   }
 
-  .content {
-    padding: 0 !important;
+  .table-wrapper {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .table-wrapper table {
+    width: 100% !important;
+    min-width: 0 !important;
   }
 
   .report-card {

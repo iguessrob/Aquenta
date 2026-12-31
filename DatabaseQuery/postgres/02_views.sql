@@ -205,7 +205,9 @@ LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid
 CROSS JOIN vw_advancedreport_latestbillingmonth lm
 GROUP BY d.concessionerid;
 
--- 7. Delinquent customers detail (excludes Mother Meter)
+-- 7. Disconnection list: every unpaid bill of customers with 2 or more overdue months
+--    A bill is overdue from the 20th of the next month. Short payments accepted as Paid ('Partial') do not
+--    count as overdue, but what is left on them is still part of the amount.
 CREATE OR REPLACE VIEW vw_advancedreport_delinquentcustomerdetail AS
 SELECT
     d.billingid,
@@ -223,18 +225,24 @@ SELECT
     GREATEST(d.billamount + d.penalty - COALESCE(p.totalpaid, 0.00), 0.00) AS outstandingamount,
     d.createdat,
     d.currentreading,
-    COALESCE(s.unpaidbillcount, 0) AS unpaidbillcount
+    COALESCE(o.overduemonths, 0) AS unpaidbillcount
 FROM vw_advancedreport_billingconsumptiondetail d
 LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid
-LEFT JOIN vw_advancedreport_concessionerbillingsummary s ON d.concessionerid = s.concessionerid
+INNER JOIN (
+    SELECT b.concessionerid, COUNT(*)::int AS overduemonths
+    FROM tbl_billing b
+    INNER JOIN tbl_period per ON per.periodid = b.periodid
+    LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
+    WHERE b.billstatus IN ('Unpaid', 'Overdue')
+      AND b.billamount + COALESCE(b.penalty, 0.00) > COALESCE(ps.totalpaid, 0.00)
+      AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+    GROUP BY b.concessionerid
+    HAVING COUNT(*) >= 2
+) o ON o.concessionerid = d.concessionerid
 WHERE d.billstatus IN ('Unpaid', 'Overdue', 'Partial')
   AND d.isdeleted = FALSE
   AND d.accounttype <> 'Mother Meter'
-  AND (
-      d.concessionerstatus = 'Delinquent'
-      OR d.billstatus = 'Overdue'
-      OR COALESCE(s.unpaidbillcount, 0) >= 2
-  );
+  AND COALESCE(d.concessionerstatus, '') NOT IN ('Inactive', 'Disconnected');
 
 -- 8. Payment collection detail (collector performance)
 CREATE OR REPLACE VIEW vw_advancedreport_paymentcollectiondetail AS

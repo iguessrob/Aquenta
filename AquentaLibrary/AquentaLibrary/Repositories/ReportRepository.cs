@@ -371,13 +371,19 @@ namespace AquentaLibrary.Repositories
                     d.contactnumber AS ""ContactNumber"",
                     d.concessionerstatus AS ""Status"",
                     d.districtname AS ""DistrictName"",
-                    COUNT(DISTINCT d.billingid)::int AS ""UnpaidBillCount"",
+                    MAX(d.unpaidbillcount)::int AS ""UnpaidBillCount"",
                     COALESCE(SUM(d.outstandingamount), 0.00) AS ""TotalDebt"",
                     MIN(d.createdat) AS ""EarliestBillDate"",
                     MAX(d.createdat) AS ""LatestBillDate"",
-                    MAX(d.currentreading)::int AS ""LastReading""
+                    (SELECT b.currentreading
+                     FROM tbl_billing b
+                     INNER JOIN tbl_period per ON per.periodid = b.periodid
+                     WHERE b.concessionerid = d.concessionerid
+                     ORDER BY per.periodend DESC
+                     LIMIT 1)::int AS ""LastReading""
                 FROM vw_advancedreport_delinquentcustomerdetail d
                 GROUP BY
+                    d.concessionerid,
                     d.firstname,
                     d.lastname,
                     d.accountnumber,

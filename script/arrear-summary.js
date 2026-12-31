@@ -15,6 +15,10 @@
   const membershipFilter = document.getElementById('arrearMembershipFilter');
 
   const PAGE_SIZE = 25;
+  // Printing shows every matching customer, not only the page on screen
+  let isPrinting = false;
+  window.addEventListener('beforeprint', () => { isPrinting = true; renderRows(filteredRowsCache); });
+  window.addEventListener('afterprint', () => { isPrinting = false; renderRows(filteredRowsCache); });
   let currentPage = 1;
   let allRows = [];
   let filteredRowsCache = [];
@@ -203,8 +207,8 @@
     const totalPages = Math.ceil(totalRecords / PAGE_SIZE) || 1;
     if (currentPage > totalPages) currentPage = totalPages;
 
-    const start = (currentPage - 1) * PAGE_SIZE;
-    const end = Math.min(start + PAGE_SIZE, totalRecords);
+    const start = isPrinting ? 0 : (currentPage - 1) * PAGE_SIZE;
+    const end = isPrinting ? totalRecords : Math.min(start + PAGE_SIZE, totalRecords);
     const visibleRows = rows.slice(start, end);
 
     updateFooter(totalRecords, start, end, totalPages);
