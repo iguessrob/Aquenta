@@ -32,6 +32,19 @@ namespace AquentaLibrary.Models
         [NotMapped]
         public int Consumption { get; set; }
 
+        // Filled only when the meter was replaced during this month
+        [Column("OldMeterFinal")]
+        public int? OldMeterFinal { get; set; }
+
+        [Column("NewMeterStart")]
+        public int? NewMeterStart { get; set; }
+
+        [Column("OldMeterNumber")]
+        public string? OldMeterNumber { get; set; }
+
+        [Column("NewMeterNumber")]
+        public string? NewMeterNumber { get; set; }
+
         [Column("BillAmount")]
         public decimal BillAmount { get; set; }
 

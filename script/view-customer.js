@@ -239,7 +239,7 @@
       const bId = pick(bill, ['billingId', 'BillingId']);
       const present = toDisplayNumber(pick(bill, ['currentReading', 'CurrentReading']));
       const previous = toDisplayNumber(pick(bill, ['prevReading', 'PrevReading']));
-      const consumption = (present === '' || previous === '') ? '' : Math.max(0, present - previous);
+      const consumption = (present === '' || previous === '') ? '' : window.AquentaMeter.usage(bill);
 
       const billAmount = toNumber(pick(bill, ['billAmount', 'BillAmount'], 0));
       const penalty = toNumber(pick(bill, ['penalty', 'Penalty'], 0));
@@ -257,7 +257,7 @@
         <td>${label}</td>
         <td>${present}</td>
         <td>${previous}</td>
-        <td>${consumption}</td>
+        <td>${consumption}${window.AquentaMeter.noteHtml(bill)}</td>
         <td>${formatPeso(totalBill)}</td>
         <td>${formatPesoDash(collection, hasCollection)}</td>
         <td>${datePaid}</td>
@@ -348,7 +348,7 @@
 
       const present = toNumber(pick(bill, ['currentReading', 'CurrentReading'], 0));
       const previous = toNumber(pick(bill, ['prevReading', 'PrevReading'], 0));
-      const consumption = Math.max(0, present - previous);
+      const consumption = window.AquentaMeter.usage(bill);
       
       const billAmount = toNumber(pick(bill, ['billAmount', 'BillAmount'], 0));
       const penalty = toNumber(pick(bill, ['penalty', 'Penalty'], 0));
@@ -366,7 +366,7 @@
         <td>${periodLabel}</td>
         <td>${present}</td>
         <td>${previous}</td>
-        <td>${consumption}</td>
+        <td>${consumption}${window.AquentaMeter.noteHtml(bill)}</td>
         <td>${formatPeso(totalBill)}</td>
         <td>${formatPeso(collection)}</td>
         <td>${datePaid}</td>

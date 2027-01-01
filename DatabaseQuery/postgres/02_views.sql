@@ -32,6 +32,14 @@ SET accounttype = 'Mother Meter'
 WHERE accountnumber ILIKE 'ACC-MOTHER-%'
   AND accounttype <> 'Mother Meter';
 
+-- Meter replaced during the month: water used = (old final - previous) + (present - new start)
+ALTER TABLE tbl_billing
+    ADD COLUMN IF NOT EXISTS oldmeterfinal INT,
+    ADD COLUMN IF NOT EXISTS newmeterstart INT,
+    ADD COLUMN IF NOT EXISTS oldmeternumber VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS newmeternumber VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS meterchange INT GENERATED ALWAYS AS (COALESCE(oldmeterfinal - newmeterstart, 0)) STORED;
+
 -- 1. Concessioner ordering view (Purok 1..7 numeric sort, fallback 9999)
 CREATE OR REPLACE VIEW vw_concessionerordered AS
 SELECT
@@ -78,7 +86,7 @@ SELECT
     b.billstatus,
     b.prevreading,
     b.currentreading,
-    (b.currentreading - b.prevreading) AS consumption,
+    (b.currentreading - b.prevreading + b.meterchange) AS consumption,
     b.billamount,
     COALESCE(b.penalty, 0.00) AS penalty,
     c.accountnumber,
@@ -279,7 +287,7 @@ SELECT
     c.concessionerid,
     c.accountnumber,
     BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(u.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS fullname,
-    COALESCE(SUM(b.currentreading - b.prevreading), 0)::int AS lifetimeconsumption,
+    COALESCE(SUM(b.currentreading - b.prevreading + b.meterchange), 0)::int AS lifetimeconsumption,
     COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) - COALESCE(SUM(ps.totalpaid), 0.00) AS remainingbalance
 FROM tbl_concessioner c
 INNER JOIN tbl_user u ON c.userid = u.userid
@@ -333,7 +341,7 @@ SELECT
        AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totalpendingcollections,
-    (SELECT COALESCE(SUM(b.currentreading - b.prevreading), 0)::int
+    (SELECT COALESCE(SUM(b.currentreading - b.prevreading + b.meterchange), 0)::int
      FROM tbl_billing b
      INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
      INNER JOIN tbl_user u ON c.userid = u.userid

@@ -167,10 +167,10 @@
         <div class="faq-editor-row-header">
           <strong>FAQ ${index + 1}</strong>
           <div class="faq-row-actions">
-            <button type="button" class="icon-btn" data-action="move-up" aria-label="Move FAQ up">↑</button>
-            <button type="button" class="icon-btn" data-action="move-down" aria-label="Move FAQ down">↓</button>
-            <button type="button" class="icon-btn" data-action="edit" aria-label="Edit FAQ">✎</button>
-            <button type="button" class="icon-btn danger" data-action="delete" aria-label="Delete FAQ">×</button>
+            <button type="button" class="icon-btn" data-action="move-up" title="Move up" aria-label="Move FAQ up"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg></button>
+            <button type="button" class="icon-btn" data-action="move-down" title="Move down" aria-label="Move FAQ down"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14"></path><path d="M19 12l-7 7-7-7"></path></svg></button>
+            <button type="button" class="icon-btn" data-action="edit" title="Edit" aria-label="Edit FAQ"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg></button>
+            <button type="button" class="icon-btn danger" data-action="delete" title="Delete" aria-label="Delete FAQ"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg></button>
           </div>
         </div>
         <div class="preview-block">
@@ -383,7 +383,6 @@
       const payload = await fetchLandingPageWithRetry();
       if (payload) {
         applyState(payload);
-        setStatus('Landing page content loaded.', 'success');
         return;
       }
     } catch (error) {

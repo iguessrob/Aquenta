@@ -453,6 +453,7 @@ function buildStatementMarkup(row) {
           </tr>
         </tbody>
       </table>
+      ${row.meterNote ? `<p class="period-line">${escapeHtml(row.meterNote)}</p>` : ''}
 
       <div class="soa-line-text">===========================================================</div>
       <h2 class="soa-section-title">BILLING INFORMATION</h2>
@@ -628,7 +629,7 @@ function buildInvoiceRows() {
 
     const present = selectedBilling ? toNumber(pick(selectedBilling, ['currentReading', 'CurrentReading'], 0), 0) : null;
     const previous = selectedBilling ? toNumber(pick(selectedBilling, ['prevReading', 'PrevReading'], 0), 0) : null;
-    const consumed = selectedBilling ? Math.max(0, present - previous) : null;
+    const consumed = selectedBilling ? window.AquentaMeter.usage(selectedBilling) : null;
 
     const userId = toNumber(pick(concessioner, ['userId', 'UserId', 'userID', 'UserID'], 0), 0);
     const user = userMap.get(userId) || null;
@@ -648,6 +649,8 @@ function buildInvoiceRows() {
       present: present === null ? '' : present,
       previous: previous === null ? '' : previous,
       consumed: consumed === null ? '' : consumed,
+      meterNote: window.AquentaMeter.note(selectedBilling),
+      meterNoteHtml: window.AquentaMeter.noteHtml(selectedBilling),
       amount,
       arrears,
       penalty,
@@ -692,7 +695,7 @@ function renderRows() {
       <td>${row.periodCover}</td>
       <td>${row.present === '' ? '--' : row.present}</td>
       <td>${row.previous === '' ? '--' : row.previous}</td>
-      <td>${row.consumed === '' ? '--' : row.consumed}</td>
+      <td>${row.consumed === '' ? '--' : row.consumed}${row.meterNoteHtml}</td>
       <td>${formatPeso(row.amount)}</td>
       <td>${formatPeso(row.arrears)}</td>
       <td>${formatPeso(row.penalty)}</td>

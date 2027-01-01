@@ -104,9 +104,7 @@ function updateDashboardStats(billings, concessioner) {
     const latest = billings[0];
     const billStatus = (latest.displayStatus || latest.DisplayStatus || latest.billStatus || latest.BillStatus || '--').toLowerCase();
     const amount = parseFloat(latest.billAmount || latest.BillAmount || 0) + parseFloat(latest.penalty || latest.Penalty || 0);
-    const prev = latest.prevReading || latest.PrevReading || 0;
-    const curr = latest.currentReading || latest.CurrentReading || 0;
-    const consumption = curr - prev;
+    const consumption = window.AquentaMeter.usage(latest);
 
     // Update Latest Bill card
     const latestBillEl = document.getElementById('statLatestBill');
@@ -255,7 +253,7 @@ function renderRecentBills(bills) {
   bills.forEach(b => {
     const prev = b.prevReading || b.PrevReading || 0;
     const curr = b.currentReading || b.CurrentReading || 0;
-    const consumption = curr - prev;
+    const consumption = window.AquentaMeter.usage(b);
     const amount = parseFloat(b.billAmount || b.BillAmount || 0);
     const penalty = parseFloat(b.penalty || b.Penalty || 0);
     const total = amount + penalty;
@@ -280,7 +278,7 @@ function renderRecentBills(bills) {
       <td>${escapeHtml(periodStr)}</td>
       <td>${escapeHtml(prev)}</td>
       <td>${escapeHtml(curr)}</td>
-      <td>${escapeHtml(consumption)} m³</td>
+      <td>${escapeHtml(consumption)} m³${window.AquentaMeter.noteHtml(b)}</td>
       <td>${escapeHtml(conGuardFormatCurrency(amount))}</td>
       <td>${escapeHtml(penalty)}</td>
       <td style="font-weight:600;">${escapeHtml(conGuardFormatCurrency(total))}</td>

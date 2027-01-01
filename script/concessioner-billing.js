@@ -61,7 +61,7 @@ function renderBillings(bills) {
     const dateStr = conGuardFormatDate(b.createdAt || b.CreatedAt);
     const prev = b.prevReading || b.PrevReading || 0;
     const curr = b.currentReading || b.CurrentReading || 0;
-    const consumption = curr - prev;
+    const consumption = window.AquentaMeter.usage(b);
     const amount = parseFloat(b.billAmount || b.BillAmount || 0);
     const penalty = parseFloat(b.penalty || b.Penalty || 0);
     const total = amount + penalty;
@@ -86,7 +86,7 @@ function renderBillings(bills) {
       <td>${periodStr}</td>
       <td>${prev}</td>
       <td>${curr}</td>
-      <td>${consumption} m³</td>
+      <td>${consumption} m³${window.AquentaMeter.noteHtml(b)}</td>
       <td>${conGuardFormatCurrency(amount)}</td>
       <td>${conGuardFormatCurrency(penalty)}</td>
       <td style="font-weight:600;">${conGuardFormatCurrency(total)}</td>

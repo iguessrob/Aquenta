@@ -309,6 +309,51 @@ body[data-page] .form-select,
   box-shadow: none;
 }
 
+/* Small row buttons: round, gray for edit and move, blue for view, red for delete */
+:is(#row, .table-action-btn, .payment-action-btn, .cr-icon-btn, .icon-btn, .version-action-btn) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #e5e7eb;
+  color: #6b7280;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+:is(#row, .table-action-btn, .payment-action-btn, .cr-icon-btn, .icon-btn, .version-action-btn):hover { background: #d1d5db; }
+
+:is(#row, .cr-icon-btn, .icon-btn).view-btn { background: #dbeafe; color: #2563eb; }
+:is(#row, .cr-icon-btn, .icon-btn).view-btn:hover { background: #bfdbfe; }
+
+:is(#row, .table-action-btn, .payment-action-btn).delete-btn,
+:is(#row, .icon-btn).danger,
+:is(#row, .version-action-btn).delete-v-btn { background: #fee2e2; color: #ef4444; }
+
+:is(#row, .table-action-btn, .payment-action-btn).delete-btn:hover,
+:is(#row, .icon-btn).danger:hover,
+:is(#row, .version-action-btn).delete-v-btn:hover { background: #fecaca; }
+
+:is(#row, .table-action-btn, .payment-action-btn, .cr-icon-btn, .icon-btn, .version-action-btn) svg { width: 16px; height: 16px; }
+
+:is(#row, .table-actions, .payment-actions, .cr-action, .faq-row-actions, .version-action-btns) { align-items: center; gap: 8px; }
+
+/* Small line under the water used when the meter was replaced */
+.meter-note {
+  display: block;
+  max-width: 180px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  color: #6b7280;
+}
+
 /* Windows: one look for all of them. ":is(#window, ...)" only makes these rules win over each page's own. */
 :is(#window, .modal-overlay, .billing-edit-backdrop, .billing-progress-backdrop) {
   background: rgba(15, 23, 42, 0.45);

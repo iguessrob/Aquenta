@@ -36,7 +36,7 @@ namespace AquentaLibrary.Repositories
         public int GetMonthlyWaterConsumption(DateTime startDate, DateTime endDate)
         {
             const string sql = @"
-                SELECT COALESCE(SUM(b.currentreading - b.prevreading), 0)::int
+                SELECT COALESCE(SUM(b.currentreading - b.prevreading + b.meterchange), 0)::int
                 FROM tbl_billing b
                 INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
                 INNER JOIN tbl_user u ON u.userid = c.userid
@@ -461,13 +461,13 @@ namespace AquentaLibrary.Repositories
                         EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))::int AS monthindex,
                         COALESCE(SUM(CASE
                             WHEN c.accounttype = 'Mother Meter'
-                            THEN (b.currentreading - b.prevreading)
+                            THEN (b.currentreading - b.prevreading + b.meterchange)
                             ELSE 0
                         END), 0)::int AS mothermeterconsumption,
                         COALESCE(SUM(CASE
                             WHEN c.accounttype = 'Mother Meter'
                             THEN 0
-                            ELSE (b.currentreading - b.prevreading)
+                            ELSE (b.currentreading - b.prevreading + b.meterchange)
                         END), 0)::int AS concessionerconsumption
                     FROM tbl_billing b
                     INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid

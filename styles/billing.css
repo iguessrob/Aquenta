@@ -1005,6 +1005,38 @@ body {
   box-shadow: 0 0 0 2px rgba(47, 114, 207, 0.16);
 }
 
+.billing-edit-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-top: 16px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #374151;
+  cursor: pointer;
+}
+
+.billing-edit-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #1d4ed8;
+}
+
+#billingEditMeterFields { margin-top: 16px; }
+
+.billing-edit-wide { grid-column: 1 / -1; }
+
+.billing-edit-usage {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #374151;
+}
+
+.billing-edit-usage:empty { display: none; }
+
 .billing-edit-message {
   min-height: 20px;
   margin: 14px 0 0;
