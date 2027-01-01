@@ -2,21 +2,32 @@
 // Only text grows; the page layout, printed pages and exported images keep their normal size.
 (function () {
   const STORAGE_KEY = 'aquentaTextSize';
-  const SIZES = [
-    { id: 'normal', label: 'Normal', scale: 1 },
-    { id: 'large', label: 'Large', scale: 1.15 },
-    { id: 'extra-large', label: 'Extra large', scale: 1.3 },
-  ];
+  const MIN = 100; // percent of the normal size
+  const MAX = 130;
+  const STEP = 5;
+  const OLD_SIZES = { normal: 100, large: 115, 'extra-large': 130 }; // saved before the slider
 
   function getSavedSize() {
     let saved = '';
     try { saved = localStorage.getItem(STORAGE_KEY); } catch (error) { /* storage is blocked: use Normal */ }
-    return SIZES.find((size) => size.id === saved) || SIZES[0];
+    const percent = OLD_SIZES[saved] || Number(saved) || MIN;
+    return Math.min(MAX, Math.max(MIN, percent));
   }
 
-  function applySize(size) {
-    document.documentElement.style.setProperty('--text-scale', size.scale);
+  function applySize(percent) {
+    document.documentElement.style.setProperty('--text-scale', percent / 100);
   }
+
+  function saveSize(percent) {
+    applySize(percent);
+    try { localStorage.setItem(STORAGE_KEY, percent); } catch (error) { /* storage is blocked: lasts until the page closes */ }
+  }
+
+  window.AquentaTextSize = { MIN, MAX, STEP, get: getSavedSize, set: saveSize };
+
+  // Pages reached with the Back button or open in another tab follow the new size too
+  window.addEventListener('pageshow', (event) => { if (event.persisted) applySize(getSavedSize()); });
+  window.addEventListener('storage', () => applySize(getSavedSize()));
 
   // Turns "14px" into "calc(14px * var(--text-scale, 1))" in the site's own stylesheets
   function makeTextScalable(rules) {
@@ -43,51 +54,17 @@
     @media print { :root { --text-scale: 1 !important; } }
     .profile-dropdown { width: max-content; min-width: 180px; }
     .profile-dropdown-item { font-family: inherit; }
-    .settings-dialog { margin: auto; width: min(420px, calc(100vw - 32px)); padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; color: #111827; font-family: inherit; }
-    .settings-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
-    .settings-dialog h2 { font-size: calc(20px * var(--text-scale, 1)); font-weight: 600; margin: 0 0 16px; }
-    .settings-dialog fieldset { border: 0; margin: 0; padding: 0; }
-    .settings-dialog legend { font-size: calc(15px * var(--text-scale, 1)); font-weight: 600; padding: 0; margin-bottom: 4px; }
-    .settings-dialog p { font-size: calc(13px * var(--text-scale, 1)); color: #475569; margin: 0 0 8px; }
-    .settings-dialog label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
-    .settings-dialog input { width: 18px; height: 18px; accent-color: #0e58ad; }
-    .settings-dialog button { display: block; margin: 16px 0 0 auto; min-height: 40px; padding: 0 24px; border: 0; border-radius: 8px; background: #0e58ad; color: #fff; font-size: calc(14px * var(--text-scale, 1)); font-weight: 500; font-family: inherit; cursor: pointer; }
-    .settings-dialog button:hover { background: #0b478c; }
   `;
   document.head.appendChild(style);
 
-  function createDialog() {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'settings-dialog';
-    dialog.setAttribute('aria-labelledby', 'settingsTitle');
-    dialog.innerHTML = `
-      <h2 id="settingsTitle">Settings</h2>
-      <fieldset>
-        <legend>Text size</legend>
-        <p>The change shows right away and is remembered on this device.</p>
-        ${SIZES.map((size) => `<label style="font-size: ${Math.round(16 * size.scale)}px"><input type="radio" name="textSize" value="${size.id}"> ${size.label}</label>`).join('')}
-      </fieldset>
-      <button type="button">Done</button>
-    `;
-    dialog.addEventListener('change', (event) => {
-      const size = SIZES.find((item) => item.id === event.target.value);
-      if (!size) return;
-      applySize(size);
-      try { localStorage.setItem(STORAGE_KEY, size.id); } catch (error) { /* storage is blocked: lasts until the page closes */ }
-    });
-    dialog.querySelector('button').addEventListener('click', () => dialog.close());
-    document.body.appendChild(dialog);
-    return dialog;
-  }
-
-  function addSettingsButton() {
+  function addSettingsLink() {
     const dropdown = document.querySelector('.profile-dropdown');
     if (!dropdown) return;
 
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'profile-dropdown-item';
-    button.innerHTML = `
+    const link = document.createElement('a');
+    link.href = dropdown.id === 'profileDropdown' ? '/concessioner/settings.html' : '/settings.html';
+    link.className = 'profile-dropdown-item';
+    link.innerHTML = `
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <line x1="4" y1="7" x2="20" y2="7"></line>
         <line x1="4" y1="17" x2="20" y2="17"></line>
@@ -97,16 +74,9 @@
       <span>Settings</span>
     `;
 
-    let dialog;
-    button.addEventListener('click', () => {
-      document.body.click(); // closes the dropdown
-      dialog = dialog || createDialog();
-      dialog.querySelector(`[value="${getSavedSize().id}"]`).checked = true;
-      dialog.showModal();
-    });
-    dropdown.insertBefore(button, dropdown.querySelector('.logout'));
+    dropdown.insertBefore(link, dropdown.querySelector('.logout'));
   }
 
   // Waits for admin-topbar.js to add Landing Page Editor first, so Settings goes below it
-  document.addEventListener('DOMContentLoaded', () => setTimeout(addSettingsButton, 0));
+  document.addEventListener('DOMContentLoaded', () => setTimeout(addSettingsLink, 0));
 })();

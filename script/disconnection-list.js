@@ -219,7 +219,7 @@
     } catch (error) {
       console.error('Failed to load disconnection list:', error);
       if (disconnectionTableBody) {
-        disconnectionTableBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:red;">Error loading data.</td></tr>';
+        disconnectionTableBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:red;">Error loading data.</td></tr>';
       }
     } finally {
       if (loadingOverlay) loadingOverlay.classList.remove('active');
@@ -247,9 +247,9 @@
         const months = [
           'January','February','March','April','May','June','July','August','September','October','November','December'
         ];
-        const monthName = months[prev.getMonth()].toUpperCase();
+        const monthName = months[prev.getMonth()];
         const year = prev.getFullYear();
-        titleEl.textContent = `DISCONNECTION LIST ${monthName} ${year}`;
+        titleEl.textContent = `Disconnection List ${monthName} ${year}`;
       }
     } catch (e) {
       // ignore title set errors

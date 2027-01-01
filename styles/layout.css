@@ -1,0 +1,428 @@
+/*
+ * Shared page layout. Loaded last, on every admin and customer page, for the screen only.
+ * Change spacing, card, heading, button or field sizes here so all pages stay the same.
+ *   Page margin 32px | gap between blocks 24px | cards: 12px corners, 24px inside
+ *   Page heading 22px | card heading 18px | buttons and fields: 40px high, 8px corners, 14px text
+ */
+
+body {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Page margin */
+main.content,
+body[data-page] main.content {
+  padding: 32px;
+}
+
+/* Page heading row */
+.cr-heading,
+.customer-header,
+body[data-page] .customer-header,
+.report-header,
+.arrear-header,
+.disconnection-header,
+.report-header-section {
+  min-height: 40px;
+  margin-bottom: 24px;
+}
+
+.tariff-title,
+.billing-title,
+.invoice-title,
+.payment-title,
+.cr-title,
+.customer-header-title,
+.report-header .report-title,
+.arrear-title,
+.disconnection-title,
+.report-main-title,
+.hero-title {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: normal;
+  color: #111827;
+}
+
+/* Headings inside cards */
+.chart-title,
+.distribution-title,
+.section-title,
+.report-section-title,
+.section-card-title,
+.editor-card .card-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #111827;
+}
+
+/* Cards */
+.summary-cards .summary-card,
+.chart-container,
+.water-distribution,
+.billing-container,
+.invoice-container,
+.payment-container,
+.cr-card,
+.customer-table-card,
+body[data-page] .customer-table-card,
+.tariff-section,
+section.report-card,
+.arrear-panel,
+.disconnection-panel,
+.report-table-container,
+.stat-card,
+.section-card,
+.editor-card {
+  padding: 24px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background-color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.summary-cards,
+.chart-container,
+section.report-card,
+.customer-table-card,
+.section-card,
+.stats-grid,
+.welcome-banner,
+.summary-banner,
+.arrear-summary-cards {
+  margin-bottom: 24px;
+}
+
+.customer-table-card,
+body[data-page] .customer-table-card {
+  margin-top: 0;
+}
+
+.concessioner-section:first-child {
+  padding-top: 0;
+}
+
+/* Blue blocks */
+.summary-banner,
+.summary-stat,
+.summary-cards-container .summary-card,
+.welcome-banner,
+button.report-card {
+  border-radius: 12px;
+  font-family: inherit;
+}
+
+.report-cards {
+  max-width: none;
+  margin: 0;
+  gap: 24px;
+}
+
+/* Buttons */
+.print-btn,
+.print-report-btn,
+.invoice-print-all-btn,
+.export-btn,
+.view-more-btn,
+.cr-add-btn,
+.customer-add-btn,
+.create-version-btn,
+.add-rate-btn,
+.back-primary,
+.billing-actions .btn,
+.concessioner-footer .btn-primary,
+body[data-page] .concessioner-footer .btn-primary,
+.concessioner-footer .btn-secondary,
+body[data-page] .concessioner-footer .btn-secondary,
+.section-card .btn-primary,
+.section-card .btn-secondary,
+.primary-btn {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Main buttons share one blue */
+.back-primary,
+.primary-btn,
+.export-btn,
+body[data-page] .concessioner-footer .btn-primary,
+.section-card .btn-primary {
+  background: linear-gradient(180deg, #1f5fae 0%, #1d3f8d 100%);
+  color: #fff;
+  box-shadow: none;
+}
+
+.back-primary:hover,
+.primary-btn:hover,
+.export-btn:hover,
+body[data-page] .concessioner-footer .btn-primary:hover,
+.section-card .btn-primary:hover {
+  background: linear-gradient(180deg, #1f67c3 0%, #23438f 100%);
+  transform: none;
+}
+
+body[data-page] .profile-actions .profile-action-btn,
+body[data-page] .profile-actions .profile-action-btn:hover {
+  padding: 0 18px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: none;
+  transform: none;
+}
+
+/* Search boxes and fields */
+.search-box,
+.cr-search-wrap,
+.customer-search,
+.filter-select,
+.date-input,
+.cr-select,
+.version-select,
+.filters-row select,
+.arrear-filters select,
+.disconnection-filters select,
+.form-input,
+.form-select,
+body[data-page] .form-input,
+body[data-page] .form-select,
+.field-input {
+  box-sizing: border-box;
+  height: 40px;
+  border: 1px solid #d6dbe3;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.search-box,
+.cr-search-wrap,
+.customer-search {
+  padding: 0 12px;
+  background: #f8fafc;
+}
+
+.search-box input,
+.cr-search,
+.customer-search-input {
+  font-family: inherit;
+  font-size: 14px;
+}
+
+/* One arrow for every filter list */
+.filter-pill .filter-select,
+.cr-select,
+.version-select,
+.filters-row select,
+.arrear-filters select,
+.disconnection-filters select,
+.section-card .filter-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0 34px 0 12px;
+  color: #4a5568;
+  background: #fbfcfe url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234a5568' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 12px center;
+}
+
+.filter-pill,
+.filter-pill:hover {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.billing-filters,
+.invoice-filters,
+.payment-filters,
+.cr-toolbar,
+.customer-toolbar,
+.billing-filter-bar,
+.filters-row,
+.arrear-filters,
+.disconnection-filters {
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+/* Landing Page Editor and Settings */
+.editor-shell {
+  display: grid;
+  max-width: none;
+  gap: 24px;
+}
+
+.editor-grid,
+.editor-column {
+  gap: 24px;
+}
+
+.hero-banner {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+}
+
+.hero-subtitle,
+.card-subtitle {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  color: #6b7280;
+}
+
+.editor-card .card-header {
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+/* Empty: its fields sit in the cards below and point to it */
+#landingPageForm {
+  position: absolute;
+}
+
+.field-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: #374151;
+}
+
+.field-textarea {
+  border-color: #d6dbe3;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.faq-editor-row,
+.map-wrapper {
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+/* Windows: same corners, heading and buttons in all of them */
+.modal-content,
+.version-modal-content {
+  border-radius: 12px;
+}
+
+.modal-header h2,
+.version-modal-header h2,
+.modal-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #111827;
+}
+
+body .btn-cancel,
+body .btn-secondary,
+body .btn-primary,
+body .btn-danger,
+body .modal-btn,
+body .payment-dialog-actions button {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+body .btn-cancel,
+body .btn-secondary,
+body .modal-btn.cancel,
+body .payment-dialog-actions .payment-dialog-cancel {
+  border-color: #d6dbe3;
+  background: #fff;
+  color: #374151;
+}
+
+body .btn-cancel:hover,
+body .btn-secondary:hover,
+body .modal-btn.cancel:hover,
+body .payment-dialog-actions .payment-dialog-cancel:hover {
+  background: #f8fafc;
+}
+
+body .btn-primary,
+body .modal-btn.primary,
+body .payment-dialog-actions .payment-dialog-save {
+  background: linear-gradient(180deg, #1f5fae 0%, #1d3f8d 100%) border-box;
+  color: #fff;
+}
+
+body .btn-primary:hover,
+body .modal-btn.primary:hover,
+body .payment-dialog-actions .payment-dialog-save:hover {
+  background: linear-gradient(180deg, #1f67c3 0%, #23438f 100%) border-box;
+}
+
+body .btn-danger,
+body .modal-btn.danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+body .btn-danger:hover,
+body .modal-btn.danger:hover {
+  background: #b91c1c;
+}
+
+@media (max-width: 1024px) {
+  main.content,
+  body[data-page] main.content { padding: 24px; }
+}
+
+@media (max-width: 768px) {
+  main.content,
+  body[data-page] main.content { padding: 16px; }
+
+  .summary-cards .summary-card,
+  .chart-container,
+  .water-distribution,
+  .billing-container,
+  .invoice-container,
+  .payment-container,
+  .cr-card,
+  .customer-table-card,
+  body[data-page] .customer-table-card,
+  .tariff-section,
+  section.report-card,
+  .arrear-panel,
+  .disconnection-panel,
+  .report-table-container,
+  .stat-card,
+  .section-card,
+  .editor-card {
+    padding: 16px;
+  }
+
+  .tariff-title,
+  .billing-title,
+  .invoice-title,
+  .payment-title,
+  .cr-title,
+  .customer-header-title,
+  .report-header .report-title,
+  .arrear-title,
+  .disconnection-title,
+  .report-main-title,
+  .hero-title {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 480px) {
+  main.content,
+  body[data-page] main.content { padding: 12px; }
+}
