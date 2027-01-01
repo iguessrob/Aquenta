@@ -230,6 +230,19 @@
     // Dynamically handled by renderPaginationUI
   }
 
+  // Same month as the other pages: the latest one with bills
+  async function showLatestMonthInTitle() {
+    const titleEl = document.querySelector('.disconnection-title');
+    try {
+      const latest = await getApi().get('/Report/latest-period-selector');
+      const start = new Date(getValue(latest, ['latestPeriodStart', 'LatestPeriodStart'], null) || NaN);
+      if (!titleEl || Number.isNaN(start.getTime())) return;
+      titleEl.textContent = `Disconnection List ${start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`;
+    } catch (error) {
+      console.error('Failed to load the latest month:', error);
+    }
+  }
+
   async function init() {
     bindSidebar();
     setupPaginationGuards();
@@ -238,23 +251,7 @@
     }
     if (disconnectionSearch) disconnectionSearch.addEventListener('input', applyFilters);
     if (disconnectionDistrictFilter) disconnectionDistrictFilter.addEventListener('change', applyFilters);
-    // set disconnection title to previous month and year
-    try {
-      const titleEl = document.querySelector('.disconnection-title');
-      if (titleEl) {
-        const now = new Date();
-        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-        const months = [
-          'January','February','March','April','May','June','July','August','September','October','November','December'
-        ];
-        const monthName = months[prev.getMonth()];
-        const year = prev.getFullYear();
-        titleEl.textContent = `Disconnection List ${monthName} ${year}`;
-      }
-    } catch (e) {
-      // ignore title set errors
-    }
-    await loadDisconnectionList();
+    await Promise.all([showLatestMonthInTitle(), loadDisconnectionList()]);
   }
 
   init();

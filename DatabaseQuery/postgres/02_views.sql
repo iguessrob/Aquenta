@@ -235,7 +235,7 @@ INNER JOIN (
     LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
     WHERE b.billstatus IN ('Unpaid', 'Overdue')
       AND b.billamount + COALESCE(b.penalty, 0.00) > COALESCE(ps.totalpaid, 0.00)
-      AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+      AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
     GROUP BY b.concessionerid
     HAVING COUNT(*) >= 2
 ) o ON o.concessionerid = d.concessionerid
@@ -357,7 +357,7 @@ SELECT
      INNER JOIN tbl_period per ON per.periodid = b.periodid
      LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
      WHERE b.billstatus <> 'Paid'
-       AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+       AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
        AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totaloverdueamount,
@@ -367,7 +367,7 @@ SELECT
      INNER JOIN tbl_user u ON c.userid = u.userid
      INNER JOIN tbl_period per ON per.periodid = b.periodid
      WHERE b.billstatus <> 'Paid'
-       AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+       AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
        AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS overdueconcessionercount;

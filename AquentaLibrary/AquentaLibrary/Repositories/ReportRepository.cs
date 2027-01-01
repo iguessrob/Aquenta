@@ -220,7 +220,7 @@ namespace AquentaLibrary.Repositories
                 INNER JOIN tbl_period per ON per.periodid = b.periodid
                 WHERE b.billstatus <> 'Paid'
                   -- Due on the 20th of the month after the billing month
-                  AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+                  AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
                   AND c.isdeleted = FALSE;";
 
             using var conn = CreateConnection();

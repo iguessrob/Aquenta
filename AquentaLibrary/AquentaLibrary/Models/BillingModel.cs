@@ -74,7 +74,7 @@ namespace AquentaLibrary.Models
                 DateTime billingDate = (PeriodEnd != default(DateTime) && PeriodEnd.Year > 1900) ? PeriodEnd : CreatedAt;
                 if (billingDate == default(DateTime) || billingDate.Year <= 1900)
                 {
-                    billingDate = DateTime.Now;
+                    billingDate = PhilippineTime.Now;
                 }
 
                 // 20th of the following month
@@ -88,7 +88,7 @@ namespace AquentaLibrary.Models
 
                 DateTime thresholdDate = new DateTime(nextYear, nextMonth, 20, 0, 0, 0, DateTimeKind.Unspecified);
 
-                if (DateTime.Now < thresholdDate)
+                if (PhilippineTime.Now < thresholdDate)
                 {
                     return AmountPaid > 0 ? "Partial" : "Pending";
                 }

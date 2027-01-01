@@ -514,17 +514,7 @@ window.addEventListener('resize', () => {
 function getSelectedPeriodId() {
   const select = document.getElementById('invoicePeriodFilter');
   const id = toNumber(select?.value, 0);
-  if (id > 0) return id;
-
-  const sorted = [...periodCache].sort((a, b) => {
-    const ad = getPeriodStart(a);
-    const bd = getPeriodStart(b);
-    if (!ad || !bd) return 0;
-    return bd.getTime() - ad.getTime();
-  });
-
-  const latest = sorted[0];
-  return latest ? toNumber(pick(latest, ['periodId', 'PeriodId'], 0), 0) : 0;
+  return id > 0 ? id : window.AquentaMonths.latestWithBills(periodCache, billingCache);
 }
 
 function populatePeriodFilter() {
@@ -553,7 +543,7 @@ function populatePeriodFilter() {
   }
 
   if (sorted.length) {
-    const latestId = toNumber(pick(sorted[0], ['periodId', 'PeriodId'], 0), 0);
+    const latestId = window.AquentaMonths.latestWithBills(periodCache, billingCache);
     select.value = latestId > 0 ? String(latestId) : '';
   }
 }

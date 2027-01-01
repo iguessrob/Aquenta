@@ -14,6 +14,15 @@ namespace AquentaLibrary.Services
 
         public IEnumerable<PeriodModel> GetAll()
         {
+            // The list still opens if a month could not be added
+            try
+            {
+                periodRepo.AddMissingMonths();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Period] Could not add the current month: {ex.Message}");
+            }
             return periodRepo.GetAllPeriod();
         }
 

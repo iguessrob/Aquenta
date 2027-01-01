@@ -21,6 +21,31 @@ namespace AquentaLibrary.Repositories
             return Add(period);
         }
 
+        /// <summary>
+        /// Adds every month after the newest one up to the current month in the Philippines. Never a future month.
+        /// </summary>
+        public int AddMissingMonths()
+        {
+            const string missing = @"
+                SELECT m::timestamp AS periodstart, (m + INTERVAL '1 month' - INTERVAL '1 day')::timestamp AS periodend
+                FROM (SELECT DATE_TRUNC('month', NOW() AT TIME ZONE 'Asia/Manila') AS thismonth) t
+                CROSS JOIN LATERAL GENERATE_SERIES(
+                    COALESCE((SELECT DATE_TRUNC('month', MAX(periodstart)) + INTERVAL '1 month' FROM tbl_period), t.thismonth),
+                    t.thismonth,
+                    INTERVAL '1 month') m";
+
+            using var conn = CreateConnection();
+            conn.Open();
+            if (!conn.ExecuteScalar<bool>($"SELECT EXISTS ({missing});")) return 0;
+
+            // Two pages opened together must not add the same month twice
+            using var tx = conn.BeginTransaction();
+            conn.Execute("LOCK TABLE tbl_period IN SHARE ROW EXCLUSIVE MODE;", transaction: tx);
+            int added = conn.Execute($"INSERT INTO tbl_period (periodstart, periodend) {missing};", transaction: tx);
+            tx.Commit();
+            return added;
+        }
+
         public bool DeletePeriod(int id)
         {
             return Delete(id);

@@ -635,17 +635,7 @@ function ensureSelectedPeriod() {
   const currentId = toNumber(select.value, 0);
   if (currentId > 0) return;
 
-  const sortedPeriods = [...periodCache].sort((a, b) => {
-    const ad = getPeriodStart(a);
-    const bd = getPeriodStart(b);
-    if (!ad || !bd) return 0;
-    return bd.getTime() - ad.getTime();
-  });
-
-  const latest = sortedPeriods[0];
-  if (!latest) return;
-
-  const latestId = toNumber(pick(latest, ['periodId', 'PeriodId'], 0), 0);
+  const latestId = window.AquentaMonths.latestWithBills(periodCache, billingCache);
   if (latestId > 0) {
     select.value = String(latestId);
   }
@@ -673,6 +663,8 @@ function populatePeriodFilter() {
   select.innerHTML = options.join('');
   if (previousValue && select.querySelector(`option[value="${previousValue}"]`)) {
     select.value = previousValue;
+  } else {
+    select.value = '';
   }
 
   ensureSelectedPeriod();

@@ -347,9 +347,7 @@ function buildPaymentRows(periodFilter = 0) {
       // Find billing for selected period (or latest if none selected)
       let targetPeriodId = selectedPeriodId;
       if (targetPeriodId <= 0) {
-        // Fallback to latest period in cache
-        const sortedPeriods = [...periodCache].sort((a, b) => (getPeriodStart(b)?.getTime() || 0) - (getPeriodStart(a)?.getTime() || 0));
-        targetPeriodId = sortedPeriods[0] ? toNumber(pick(sortedPeriods[0], ['periodId', 'PeriodId'], 0), 0) : 0;
+        targetPeriodId = window.AquentaMonths.latestWithBills(periodCache, billingCache);
       }
 
       const billing = (billingByConcessionerAndPeriod.get(concessionerId) || new Map()).get(targetPeriodId) || null;
@@ -421,6 +419,8 @@ function populatePeriodFilter() {
 
   if (current && select.querySelector(`option[value="${current}"]`)) {
     select.value = current;
+  } else if (sorted.length) {
+    select.value = String(window.AquentaMonths.latestWithBills(periodCache, billingCache));
   }
 }
 
