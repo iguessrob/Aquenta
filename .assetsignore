@@ -1,0 +1,6 @@
+# Never published with the website
+.git
+.wrangler
+node_modules
+wrangler.jsonc
+.assetsignore
