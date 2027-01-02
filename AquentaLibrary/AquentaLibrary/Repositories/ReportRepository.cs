@@ -36,7 +36,7 @@ namespace AquentaLibrary.Repositories
         public int GetMonthlyWaterConsumption(DateTime startDate, DateTime endDate)
         {
             const string sql = @"
-                SELECT COALESCE(SUM(b.currentreading - b.prevreading), 0)::int
+                SELECT COALESCE(SUM(b.currentreading - b.prevreading + b.meterchange), 0)::int
                 FROM tbl_billing b
                 INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
                 INNER JOIN tbl_user u ON u.userid = c.userid
@@ -220,7 +220,7 @@ namespace AquentaLibrary.Repositories
                 INNER JOIN tbl_period per ON per.periodid = b.periodid
                 WHERE b.billstatus <> 'Paid'
                   -- Due on the 20th of the month after the billing month
-                  AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+                  AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
                   AND c.isdeleted = FALSE;";
 
             using var conn = CreateConnection();
@@ -371,13 +371,19 @@ namespace AquentaLibrary.Repositories
                     d.contactnumber AS ""ContactNumber"",
                     d.concessionerstatus AS ""Status"",
                     d.districtname AS ""DistrictName"",
-                    COUNT(DISTINCT d.billingid)::int AS ""UnpaidBillCount"",
+                    MAX(d.unpaidbillcount)::int AS ""UnpaidBillCount"",
                     COALESCE(SUM(d.outstandingamount), 0.00) AS ""TotalDebt"",
                     MIN(d.createdat) AS ""EarliestBillDate"",
                     MAX(d.createdat) AS ""LatestBillDate"",
-                    MAX(d.currentreading)::int AS ""LastReading""
+                    (SELECT b.currentreading
+                     FROM tbl_billing b
+                     INNER JOIN tbl_period per ON per.periodid = b.periodid
+                     WHERE b.concessionerid = d.concessionerid
+                     ORDER BY per.periodend DESC
+                     LIMIT 1)::int AS ""LastReading""
                 FROM vw_advancedreport_delinquentcustomerdetail d
                 GROUP BY
+                    d.concessionerid,
                     d.firstname,
                     d.lastname,
                     d.accountnumber,
@@ -455,13 +461,13 @@ namespace AquentaLibrary.Repositories
                         EXTRACT(MONTH FROM COALESCE(p.periodend, p.periodstart))::int AS monthindex,
                         COALESCE(SUM(CASE
                             WHEN c.accounttype = 'Mother Meter'
-                            THEN (b.currentreading - b.prevreading)
+                            THEN (b.currentreading - b.prevreading + b.meterchange)
                             ELSE 0
                         END), 0)::int AS mothermeterconsumption,
                         COALESCE(SUM(CASE
                             WHEN c.accounttype = 'Mother Meter'
                             THEN 0
-                            ELSE (b.currentreading - b.prevreading)
+                            ELSE (b.currentreading - b.prevreading + b.meterchange)
                         END), 0)::int AS concessionerconsumption
                     FROM tbl_billing b
                     INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid

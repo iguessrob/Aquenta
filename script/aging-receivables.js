@@ -13,6 +13,10 @@
   const membershipFilter = document.getElementById('membershipFilter');
 
   const PAGE_SIZE = 25;
+  // Printing shows every matching customer, not only the page on screen
+  let isPrinting = false;
+  window.addEventListener('beforeprint', () => { isPrinting = true; renderDetails(filteredDebtorsCache); });
+  window.addEventListener('afterprint', () => { isPrinting = false; renderDetails(filteredDebtorsCache); });
   let currentPage = 1;
   let allDebtors = [];
   let filteredDebtorsCache = [];
@@ -177,8 +181,8 @@
     const totalPages = Math.ceil(totalRecords / PAGE_SIZE) || 1;
     if (currentPage > totalPages) currentPage = totalPages;
 
-    const start = (currentPage - 1) * PAGE_SIZE;
-    const end = Math.min(start + PAGE_SIZE, totalRecords);
+    const start = isPrinting ? 0 : (currentPage - 1) * PAGE_SIZE;
+    const end = isPrinting ? totalRecords : Math.min(start + PAGE_SIZE, totalRecords);
     const visibleRows = debtors.slice(start, end);
 
     if (recordCountText) {

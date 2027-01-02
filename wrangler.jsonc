@@ -1,0 +1,11 @@
+{
+  // Cloudflare: the website is the plain files in this folder
+  "name": "aquenta",
+  "compatibility_date": "2026-12-17",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "."
+  }
+}

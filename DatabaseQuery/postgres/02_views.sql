@@ -32,6 +32,14 @@ SET accounttype = 'Mother Meter'
 WHERE accountnumber ILIKE 'ACC-MOTHER-%'
   AND accounttype <> 'Mother Meter';
 
+-- Meter replaced during the month: water used = (old final - previous) + (present - new start)
+ALTER TABLE tbl_billing
+    ADD COLUMN IF NOT EXISTS oldmeterfinal INT,
+    ADD COLUMN IF NOT EXISTS newmeterstart INT,
+    ADD COLUMN IF NOT EXISTS oldmeternumber VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS newmeternumber VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS meterchange INT GENERATED ALWAYS AS (COALESCE(oldmeterfinal - newmeterstart, 0)) STORED;
+
 -- 1. Concessioner ordering view (Purok 1..7 numeric sort, fallback 9999)
 CREATE OR REPLACE VIEW vw_concessionerordered AS
 SELECT
@@ -78,7 +86,7 @@ SELECT
     b.billstatus,
     b.prevreading,
     b.currentreading,
-    (b.currentreading - b.prevreading) AS consumption,
+    (b.currentreading - b.prevreading + b.meterchange) AS consumption,
     b.billamount,
     COALESCE(b.penalty, 0.00) AS penalty,
     c.accountnumber,
@@ -205,7 +213,9 @@ LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid
 CROSS JOIN vw_advancedreport_latestbillingmonth lm
 GROUP BY d.concessionerid;
 
--- 7. Delinquent customers detail (excludes Mother Meter)
+-- 7. Disconnection list: every unpaid bill of customers with 2 or more overdue months
+--    A bill is overdue from the 20th of the next month. Short payments accepted as Paid ('Partial') do not
+--    count as overdue, but what is left on them is still part of the amount.
 CREATE OR REPLACE VIEW vw_advancedreport_delinquentcustomerdetail AS
 SELECT
     d.billingid,
@@ -223,18 +233,24 @@ SELECT
     GREATEST(d.billamount + d.penalty - COALESCE(p.totalpaid, 0.00), 0.00) AS outstandingamount,
     d.createdat,
     d.currentreading,
-    COALESCE(s.unpaidbillcount, 0) AS unpaidbillcount
+    COALESCE(o.overduemonths, 0) AS unpaidbillcount
 FROM vw_advancedreport_billingconsumptiondetail d
 LEFT JOIN vw_advancedreport_billingpaymentsummary p ON p.billingid = d.billingid
-LEFT JOIN vw_advancedreport_concessionerbillingsummary s ON d.concessionerid = s.concessionerid
+INNER JOIN (
+    SELECT b.concessionerid, COUNT(*)::int AS overduemonths
+    FROM tbl_billing b
+    INNER JOIN tbl_period per ON per.periodid = b.periodid
+    LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
+    WHERE b.billstatus IN ('Unpaid', 'Overdue')
+      AND b.billamount + COALESCE(b.penalty, 0.00) > COALESCE(ps.totalpaid, 0.00)
+      AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+    GROUP BY b.concessionerid
+    HAVING COUNT(*) >= 2
+) o ON o.concessionerid = d.concessionerid
 WHERE d.billstatus IN ('Unpaid', 'Overdue', 'Partial')
   AND d.isdeleted = FALSE
   AND d.accounttype <> 'Mother Meter'
-  AND (
-      d.concessionerstatus = 'Delinquent'
-      OR d.billstatus = 'Overdue'
-      OR COALESCE(s.unpaidbillcount, 0) >= 2
-  );
+  AND COALESCE(d.concessionerstatus, '') NOT IN ('Inactive', 'Disconnected');
 
 -- 8. Payment collection detail (collector performance)
 CREATE OR REPLACE VIEW vw_advancedreport_paymentcollectiondetail AS
@@ -271,7 +287,7 @@ SELECT
     c.concessionerid,
     c.accountnumber,
     BTRIM(CONCAT(COALESCE(u.firstname, ''), ' ', REGEXP_REPLACE(COALESCE(u.lastname, ''), '^\s*N/A\s*$', '', 'i'))) AS fullname,
-    COALESCE(SUM(b.currentreading - b.prevreading), 0)::int AS lifetimeconsumption,
+    COALESCE(SUM(b.currentreading - b.prevreading + b.meterchange), 0)::int AS lifetimeconsumption,
     COALESCE(SUM(b.billamount + COALESCE(b.penalty, 0.00)), 0.00) - COALESCE(SUM(ps.totalpaid), 0.00) AS remainingbalance
 FROM tbl_concessioner c
 INNER JOIN tbl_user u ON c.userid = u.userid
@@ -325,7 +341,7 @@ SELECT
        AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totalpendingcollections,
-    (SELECT COALESCE(SUM(b.currentreading - b.prevreading), 0)::int
+    (SELECT COALESCE(SUM(b.currentreading - b.prevreading + b.meterchange), 0)::int
      FROM tbl_billing b
      INNER JOIN tbl_concessioner c ON b.concessionerid = c.concessionerid
      INNER JOIN tbl_user u ON c.userid = u.userid
@@ -349,7 +365,7 @@ SELECT
      INNER JOIN tbl_period per ON per.periodid = b.periodid
      LEFT JOIN vw_advancedreport_billingpaymentsummary ps ON ps.billingid = b.billingid
      WHERE b.billstatus <> 'Paid'
-       AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+       AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
        AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS totaloverdueamount,
@@ -359,7 +375,7 @@ SELECT
      INNER JOIN tbl_user u ON c.userid = u.userid
      INNER JOIN tbl_period per ON per.periodid = b.periodid
      WHERE b.billstatus <> 'Paid'
-       AND CURRENT_DATE >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
+       AND (NOW() AT TIME ZONE 'Asia/Manila')::date >= DATE_TRUNC('month', per.periodend) + INTERVAL '1 month 19 days'
        AND c.accounttype <> 'Mother Meter'
        AND c.isdeleted = FALSE
        AND u.isdeleted = FALSE) AS overdueconcessionercount;

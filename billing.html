@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AQUENTA - Billing</title>
   <link rel="stylesheet" href="styles/global.css">
-  <link rel="stylesheet" href="styles/billing.css?v=20261231-1">
+  <link rel="stylesheet" href="styles/billing.css?v=20270101-2">
   <link rel="stylesheet" href="styles/topbar-global.css?v=20261231-1">
   <link rel="icon" type="image/png" href="assets/images/Aquenta_logo.png">
   <link rel="stylesheet" href="styles/notifications.css?v=20261231-1">
-  <script src="script/text-size.js?v=20261230-1"></script>
+  <link rel="stylesheet" href="styles/layout.css?v=20270101-3" media="screen">
+  <script src="script/text-size.js?v=20270101-1"></script>
 </head>
 <body>
   <div id="notificationContainer" class="notification-container"></div>
@@ -220,7 +221,7 @@
   <div id="billingProgressModal" class="billing-progress-modal" aria-hidden="true">
     <div class="billing-progress-backdrop" data-role="progress-modal-close"></div>
     <div class="billing-progress-dialog" role="dialog" aria-modal="true" aria-labelledby="billingProgressTitle">
-      <button type="button" class="billing-progress-close" data-role="progress-modal-close" aria-label="Close progress dialog">×</button>
+      <button type="button" class="billing-progress-close" data-role="progress-modal-close" aria-label="Close progress dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       <h3 id="billingProgressTitle" class="billing-progress-title">Billing Progress by Zone</h3>
       <div id="billingProgressGrid" class="billing-progress-grid"></div>
     </div>
@@ -229,7 +230,7 @@
   <div id="billingEditModal" class="billing-edit-modal" aria-hidden="true">
     <div class="billing-edit-backdrop" data-role="billing-edit-close"></div>
     <div class="billing-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="billingEditTitle">
-      <button type="button" class="billing-edit-close" data-role="billing-edit-close" aria-label="Close edit dialog">×</button>
+      <button type="button" class="billing-edit-close" data-role="billing-edit-close" aria-label="Close edit dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       <h3 id="billingEditTitle" class="billing-edit-title">Edit Billing Readings</h3>
 
       <div class="billing-edit-summary">
@@ -254,6 +255,29 @@
         </label>
       </div>
 
+      <label class="billing-edit-check">
+        <input type="checkbox" id="billingEditReplaced" aria-controls="billingEditMeterFields">
+        Meter replaced this month
+      </label>
+
+      <div id="billingEditMeterFields" hidden>
+        <div class="billing-edit-grid">
+          <label class="billing-edit-field">
+            <span>Old Meter Final Reading</span>
+            <input type="number" id="billingEditOldFinal" min="0" inputmode="numeric">
+          </label>
+          <label class="billing-edit-field">
+            <span>New Meter Starting Reading</span>
+            <input type="number" id="billingEditNewStart" min="0" inputmode="numeric">
+          </label>
+          <label class="billing-edit-field billing-edit-wide">
+            <span>New Meter Number (if it changed)</span>
+            <input type="text" id="billingEditNewNumber" maxlength="30" autocomplete="off">
+          </label>
+        </div>
+        <p id="billingEditUsage" class="billing-edit-usage" aria-live="polite"></p>
+      </div>
+
       <p id="billingEditMessage" class="billing-edit-message" aria-live="polite"></p>
 
       <div class="billing-edit-actions">
@@ -265,15 +289,15 @@
 
   <div id="billingDeleteModal" class="billing-edit-modal" aria-hidden="true">
     <div class="billing-edit-backdrop" data-role="billing-delete-close"></div>
-    <div class="billing-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="billingDeleteTitle" style="max-width: 450px;">
-      <button type="button" class="billing-edit-close" data-role="billing-delete-close" aria-label="Close delete dialog">×</button>
+    <div class="billing-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="billingDeleteTitle">
+      <button type="button" class="billing-edit-close" data-role="billing-delete-close" aria-label="Close delete dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       <h3 id="billingDeleteTitle" class="billing-edit-title">Delete Billing</h3>
       
-      <p style="margin-bottom: 24px; color: #475569; font-size: 14px; line-height: 1.5;">Are you sure you want to delete this billing record? This will permanently remove it from the database.</p>
+      <p class="billing-delete-text">Are you sure you want to delete this billing record? This will permanently remove it from the database.</p>
       
-      <div class="billing-edit-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+      <div class="billing-edit-actions">
         <button type="button" class="btn btn-secondary" data-role="billing-delete-close">Cancel</button>
-        <button type="button" class="btn" id="billingDeleteConfirmBtn" style="background-color: #ef4444; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500;">Delete</button>
+        <button type="button" class="btn btn-danger" id="billingDeleteConfirmBtn">Delete</button>
       </div>
     </div>
   </div>
@@ -283,7 +307,9 @@
   <script src="script/notifications.js?v=20261231-1"></script>
   <script src="script/api-client.js?v=20261231-1"></script>
   <script src="script/admin-topbar.js?v=20261231-1"></script>
-  <script src="script/billing.js?v=20261231-1"></script>
+  <script src="script/months.js?v=20270101-1"></script>
+  <script src="script/meter.js?v=20270101-1"></script>
+  <script src="script/billing.js?v=20270101-2"></script>
 </body>
 </html>
 

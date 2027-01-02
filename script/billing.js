@@ -53,12 +53,21 @@ function validatePresentReading(rowData, rawValue) {
     };
   }
 
-  if (rowData?.previous !== '' && reading < toNumber(rowData?.previous, 0)) {
+  if (rowData?.meterReplaced) {
+    if (reading < rowData.newMeterStart) {
+      return {
+        isValid: false,
+        reading: 0,
+        hasValue: true,
+        message: `Present reading is lower than the new meter's starting reading (${rowData.newMeterStart}).`,
+      };
+    }
+  } else if (rowData?.previous !== '' && reading < toNumber(rowData?.previous, 0)) {
     return {
       isValid: false,
       reading: 0,
       hasValue: true,
-      message: `Present reading is lower than the previous reading (${rowData.previous}). If the meter was replaced, change the previous reading first.`,
+      message: `Present reading is lower than the previous reading (${rowData.previous}). If the meter was replaced, click the pencil and choose Meter replaced.`,
     };
   }
 
@@ -70,9 +79,16 @@ function validatePresentReading(rowData, rawValue) {
   };
 }
 
+// Water used: with a replaced meter, the rest of the old one plus what the new one shows
+function getRowUsage(row, present) {
+  const previous = toNumber(row.previous, 0);
+  if (!row.meterReplaced) return Math.max(0, present - previous);
+  return Math.max(0, row.oldMeterFinal - previous) + Math.max(0, present - row.newMeterStart);
+}
+
 const BLANK_PREVIOUS_MESSAGE = 'Please enter the previous reading. For a new meter, enter 0.';
 
-function validateBillingReadingPair(previousValue, presentValue) {
+function validateBillingReadingPair(previousValue, presentValue, meterReplaced = false) {
   const previousRaw = String(previousValue ?? '').trim();
   const presentRaw = String(presentValue ?? '').trim();
 
@@ -112,7 +128,7 @@ function validateBillingReadingPair(previousValue, presentValue) {
     }
   }
 
-  if (hasPrevious && hasPresent && Number(presentRaw) < Number(previousRaw)) {
+  if (!meterReplaced && hasPrevious && hasPresent && Number(presentRaw) < Number(previousRaw)) {
     return {
       isValid: false,
       previous: Number(previousRaw),
@@ -157,6 +173,12 @@ function getBillingEditModalElements() {
     name: document.getElementById('billingEditName'),
     previous: document.getElementById('billingEditPrevious'),
     present: document.getElementById('billingEditPresent'),
+    replaced: document.getElementById('billingEditReplaced'),
+    meterFields: document.getElementById('billingEditMeterFields'),
+    oldFinal: document.getElementById('billingEditOldFinal'),
+    newStart: document.getElementById('billingEditNewStart'),
+    newNumber: document.getElementById('billingEditNewNumber'),
+    usage: document.getElementById('billingEditUsage'),
     message: document.getElementById('billingEditMessage'),
     saveBtn: document.getElementById('billingEditSaveBtn'),
   };
@@ -179,6 +201,43 @@ function toggleBillingEditModal(show) {
   document.body.style.overflow = show ? 'hidden' : '';
 }
 
+// What the Meter replaced part of the window says right now
+function readMeterReplacement(previousValue, presentValue) {
+  const { replaced, oldFinal, newStart, newNumber } = getBillingEditModalElements();
+  if (!replaced?.checked) {
+    return { meterReplaced: false, oldMeterFinal: null, newMeterStart: null, newMeterNumber: null, message: '' };
+  }
+
+  const finalRaw = String(oldFinal?.value ?? '').trim();
+  const startRaw = String(newStart?.value ?? '').trim();
+  const isReading = (raw) => raw !== '' && Number.isInteger(Number(raw)) && Number(raw) >= 0;
+  let message = '';
+  if (!isReading(finalRaw)) message = 'Please enter the final reading of the old meter.';
+  else if (!isReading(startRaw)) message = 'Please enter the starting reading of the new meter. It is usually 0.';
+  else if (Number(finalRaw) < toNumber(previousValue, 0)) message = `The old meter's final reading cannot be lower than the previous reading (${toNumber(previousValue, 0)}).`;
+  else if (String(presentValue ?? '').trim() !== '' && Number(presentValue) < Number(startRaw)) message = `Present reading cannot be lower than the new meter's starting reading (${Number(startRaw)}).`;
+
+  return {
+    meterReplaced: true,
+    oldMeterFinal: Number(finalRaw),
+    newMeterStart: Number(startRaw),
+    newMeterNumber: String(newNumber?.value ?? '').trim() || null,
+    message,
+  };
+}
+
+function updateMeterFields() {
+  const { previous, present, replaced, meterFields, usage } = getBillingEditModalElements();
+  if (!replaced || !meterFields) return;
+  meterFields.hidden = !replaced.checked;
+
+  const meter = readMeterReplacement(previous?.value, present?.value);
+  const ready = meter.meterReplaced && !meter.message && String(present?.value ?? '').trim() !== '';
+  const oldUsage = ready ? meter.oldMeterFinal - toNumber(previous?.value, 0) : 0;
+  const newUsage = ready ? Number(present.value) - meter.newMeterStart : 0;
+  if (usage) usage.textContent = ready ? `Water used: ${oldUsage} on the old meter + ${newUsage} on the new meter = ${oldUsage + newUsage} m³` : '';
+}
+
 function openBillingEditModal(rowKey) {
   const rowData = filteredBilling.find((row) => row.rowKey === toNumber(rowKey, 0));
   if (!rowData) return;
@@ -187,13 +246,18 @@ function openBillingEditModal(rowKey) {
   renderBillingRows(filteredBilling);
 
   billingEditRowKey = rowData.rowKey;
-  const { title, account, name, previous, present } = getBillingEditModalElements();
+  const { title, account, name, previous, present, replaced, oldFinal, newStart, newNumber } = getBillingEditModalElements();
 
-  if (title) title.textContent = 'Edit Billing Readings';
+  if (title) title.textContent = rowData.hasExistingBilling ? 'Edit Billing Readings' : 'Enter Billing Readings';
   if (account) account.textContent = rowData.accountNumber || `#${rowData.concessionerId}`;
   if (name) name.textContent = rowData.concessionerName || 'Unknown';
   if (previous) previous.value = String(rowData.previous ?? '');
-  if (present) present.value = String(rowData.present ?? '');
+  if (present) present.value = getRowDisplayValue(rowData);
+  if (replaced) replaced.checked = rowData.meterReplaced;
+  if (oldFinal) oldFinal.value = rowData.meterReplaced ? String(rowData.oldMeterFinal) : '';
+  if (newStart) newStart.value = rowData.meterReplaced ? String(rowData.newMeterStart) : '0';
+  if (newNumber) newNumber.value = rowData.newMeterNumber || '';
+  updateMeterFields();
 
   setBillingEditMessage('', '');
   toggleBillingEditModal(true);
@@ -214,32 +278,35 @@ async function saveBillingEditModal() {
   }
 
   const { previous, present, saveBtn } = getBillingEditModalElements();
-  const validation = validateBillingReadingPair(previous?.value, present?.value);
+  const meter = readMeterReplacement(previous?.value, present?.value);
+  const validation = validateBillingReadingPair(previous?.value, present?.value, meter.meterReplaced);
 
-  if (!validation.isValid) {
-    setBillingEditMessage(validation.message, 'error');
+  if (!validation.isValid || meter.message) {
+    setBillingEditMessage(validation.isValid ? meter.message : validation.message, 'error');
+    return;
+  }
+
+  if (validation.present === '' && (!rowData.hasExistingBilling || meter.meterReplaced)) {
+    setBillingEditMessage('Please enter the present reading.', 'error');
     return;
   }
 
   const updatedPrevious = validation.previous === '' ? '' : validation.previous;
   const updatedPresent = validation.present === '' ? rowData.present : validation.present;
 
-  rowData.previous = updatedPrevious;
-  rowData.present = updatedPresent;
-  rowData.draftPresent = String(updatedPresent);
-  rowData.consumption = Math.max(0, updatedPresent - (updatedPrevious === '' ? 0 : updatedPrevious));
-  rowData.amount = rowData.isMotherMeter ? 0 : getBillingAmountForRow(rowData.isActive, rowData.categoryId, rowData.consumption, true);
+  const edited = { ...rowData, ...meter, previous: updatedPrevious, present: updatedPresent };
 
   savingRows.add(rowData.rowKey);
   if (saveBtn) saveBtn.disabled = true;
 
   try {
-    await persistRowReading(rowData, updatedPresent);
+    await persistRowReading(edited, updatedPresent);
     rowData.isEditing = false;
+    rowData.draftPresent = '';
     toggleBillingEditModal(false);
     billingEditRowKey = null;
     await loadBilling();
-    notifyBilling('Billing readings updated successfully.', 'success', 2200);
+    notifyBilling(meter.meterReplaced ? 'Readings saved with the meter replacement.' : 'Billing readings updated successfully.', 'success', 2200);
   } catch (error) {
     console.error(error);
     setBillingEditMessage(error.message || 'Failed to update billing readings.', 'error');
@@ -377,10 +444,9 @@ function updateSaveButtonCount() {
 async function persistRowReading(row, readingValue) {
   const api = getApi();
   const currentReading = toNumber(readingValue, 0);
-  const prevForCalc = row.previous === '' ? 0 : row.previous;
   const billAmount = row.isMotherMeter
     ? 0
-    : getBillingAmountForRow(row.isActive, row.categoryId, Math.max(0, currentReading - prevForCalc), true);
+    : getBillingAmountForRow(row.isActive, row.categoryId, getRowUsage(row, currentReading), true);
   const penalty = row.isMotherMeter ? 0 : row.penalty;
 
   const payload = {
@@ -393,6 +459,9 @@ async function persistRowReading(row, readingValue) {
     billAmount,
     penalty,
     billStatus: row.billStatus,
+    oldMeterFinal: row.meterReplaced ? row.oldMeterFinal : null,
+    newMeterStart: row.meterReplaced ? row.newMeterStart : null,
+    newMeterNumber: row.meterReplaced ? row.newMeterNumber : null,
     createdAt: row.createdAt || new Date().toISOString(),
   };
 
@@ -410,6 +479,9 @@ async function persistRowReading(row, readingValue) {
     billAmount: payload.billAmount,
     penalty: payload.penalty,
     billStatus: payload.billStatus,
+    oldMeterFinal: payload.oldMeterFinal,
+    newMeterStart: payload.newMeterStart,
+    newMeterNumber: payload.newMeterNumber,
     createdAt: new Date().toISOString(),
   });
 }
@@ -635,17 +707,7 @@ function ensureSelectedPeriod() {
   const currentId = toNumber(select.value, 0);
   if (currentId > 0) return;
 
-  const sortedPeriods = [...periodCache].sort((a, b) => {
-    const ad = getPeriodStart(a);
-    const bd = getPeriodStart(b);
-    if (!ad || !bd) return 0;
-    return bd.getTime() - ad.getTime();
-  });
-
-  const latest = sortedPeriods[0];
-  if (!latest) return;
-
-  const latestId = toNumber(pick(latest, ['periodId', 'PeriodId'], 0), 0);
+  const latestId = window.AquentaMonths.latestWithBills(periodCache, billingCache);
   if (latestId > 0) {
     select.value = String(latestId);
   }
@@ -673,6 +735,8 @@ function populatePeriodFilter() {
   select.innerHTML = options.join('');
   if (previousValue && select.querySelector(`option[value="${previousValue}"]`)) {
     select.value = previousValue;
+  } else {
+    select.value = '';
   }
 
   ensureSelectedPeriod();
@@ -781,6 +845,9 @@ function buildNormalizedRows() {
       ? toNumber(pick(selectedBilling, ['currentReading', 'CurrentReading'], 0), 0)
       : '';
 
+    const oldMeterFinal = pick(selectedBilling, ['oldMeterFinal', 'OldMeterFinal'], null);
+    const newMeterStart = pick(selectedBilling, ['newMeterStart', 'NewMeterStart'], null);
+
     const hasReading = selectedBilling !== null || present !== '';
     // Use numeric zero for calculations when previous is blank (display-only blank).
     const previousForCalc = previous === '' ? 0 : previous;
@@ -808,6 +875,11 @@ function buildNormalizedRows() {
       concessionerName: getConcessionerDisplayName(concessioner, user),
       previous,
       present,
+      meterReplaced: oldMeterFinal !== null && newMeterStart !== null,
+      oldMeterFinal: toNumber(oldMeterFinal, 0),
+      newMeterStart: toNumber(newMeterStart, 0),
+      newMeterNumber: pick(selectedBilling, ['newMeterNumber', 'NewMeterNumber'], '') || '',
+      meterNote: window.AquentaMeter.noteHtml(selectedBilling),
       hasSavedPreviousReading: !!selectedBilling,
       hasSavedPresentReading: !!selectedBilling,
       draftPresent: '',
@@ -856,8 +928,7 @@ function renderBillingRows(rows) {
     const displayValue = getRowDisplayValue(item);
     const initialValidation = validatePresentReading(item, displayValue);
     const hasReading = initialValidation.hasValue && initialValidation.isValid;
-    const prevForPreview = item.previous === '' ? 0 : item.previous;
-    const previewConsumption = hasReading ? Math.max(0, toNumber(displayValue, 0) - prevForPreview) : 0;
+    const previewConsumption = hasReading ? getRowUsage(item, toNumber(displayValue, 0)) : 0;
     const previewAmount = item.isMotherMeter
       ? 0
       : ((item.hasExistingBilling && !item.isEditing)
@@ -896,7 +967,14 @@ function renderBillingRows(rows) {
             </svg>
           </button>
         `
-      : '<span class="table-actions-empty">--</span>';
+      : `
+          <button class="table-action-btn edit-btn" data-role="edit-reading" data-row-key="${item.rowKey}" title="Enter readings or a replaced meter" aria-label="Enter readings or a replaced meter">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"></path>
+            </svg>
+          </button>
+        `;
 
     return `
       <tr class="${savedRowClass}" data-row-key="${item.rowKey}">
@@ -929,7 +1007,7 @@ function renderBillingRows(rows) {
             inputmode="numeric"
           />
         </td>
-        <td data-role="consumption">${consumptionText}</td>
+        <td data-role="consumption">${consumptionText}${item.meterNote}</td>
         <td data-role="amount">${amountText}</td>
         <td>
           <div class="table-actions">
@@ -1095,8 +1173,7 @@ function setupTableRowActions() {
 
       const present = validation.reading;
       const canCompute = validation.hasValue && validation.isValid;
-      const prevForCalc = rowData.previous === '' ? 0 : rowData.previous;
-      const consumption = canCompute ? Math.max(0, present - prevForCalc) : 0;
+      const consumption = canCompute ? getRowUsage(rowData, present) : 0;
       const computedAmount = rowData.isMotherMeter ? 0 : getBillingAmountForRow(rowData.isActive, rowData.categoryId, consumption, canCompute);
 
       const row = presentInput.closest('tr');
@@ -1191,8 +1268,7 @@ function setupTableRowActions() {
       if (presentInputEl) setReadingValidationState(presentInputEl, validation);
 
       const canCompute = validation.hasValue && validation.isValid;
-      const prevForCalc2 = rowData.previous === '' ? 0 : rowData.previous;
-      const consumption = canCompute ? Math.max(0, validation.reading - prevForCalc2) : 0;
+      const consumption = canCompute ? getRowUsage(rowData, validation.reading) : 0;
       const computedAmount = rowData.isMotherMeter ? 0 : getBillingAmountForRow(rowData.isActive, rowData.categoryId, consumption, canCompute);
 
       const row = prevInput.closest('tr');
@@ -1497,10 +1573,13 @@ function setupBillingEditModal() {
   const previousInput = document.getElementById('billingEditPrevious');
   const presentInput = document.getElementById('billingEditPresent');
 
-  [previousInput, presentInput].forEach((input) => {
+  const { replaced, oldFinal, newStart, newNumber } = getBillingEditModalElements();
+
+  [previousInput, presentInput, replaced, oldFinal, newStart, newNumber].forEach((input) => {
     if (!input) return;
     input.addEventListener('input', () => {
       setBillingEditMessage('', '');
+      updateMeterFields();
     });
   });
 

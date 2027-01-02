@@ -453,6 +453,7 @@ function buildStatementMarkup(row) {
           </tr>
         </tbody>
       </table>
+      ${row.meterNote ? `<p class="period-line">${escapeHtml(row.meterNote)}</p>` : ''}
 
       <div class="soa-line-text">===========================================================</div>
       <h2 class="soa-section-title">BILLING INFORMATION</h2>
@@ -514,17 +515,7 @@ window.addEventListener('resize', () => {
 function getSelectedPeriodId() {
   const select = document.getElementById('invoicePeriodFilter');
   const id = toNumber(select?.value, 0);
-  if (id > 0) return id;
-
-  const sorted = [...periodCache].sort((a, b) => {
-    const ad = getPeriodStart(a);
-    const bd = getPeriodStart(b);
-    if (!ad || !bd) return 0;
-    return bd.getTime() - ad.getTime();
-  });
-
-  const latest = sorted[0];
-  return latest ? toNumber(pick(latest, ['periodId', 'PeriodId'], 0), 0) : 0;
+  return id > 0 ? id : window.AquentaMonths.latestWithBills(periodCache, billingCache);
 }
 
 function populatePeriodFilter() {
@@ -553,7 +544,7 @@ function populatePeriodFilter() {
   }
 
   if (sorted.length) {
-    const latestId = toNumber(pick(sorted[0], ['periodId', 'PeriodId'], 0), 0);
+    const latestId = window.AquentaMonths.latestWithBills(periodCache, billingCache);
     select.value = latestId > 0 ? String(latestId) : '';
   }
 }
@@ -638,7 +629,7 @@ function buildInvoiceRows() {
 
     const present = selectedBilling ? toNumber(pick(selectedBilling, ['currentReading', 'CurrentReading'], 0), 0) : null;
     const previous = selectedBilling ? toNumber(pick(selectedBilling, ['prevReading', 'PrevReading'], 0), 0) : null;
-    const consumed = selectedBilling ? Math.max(0, present - previous) : null;
+    const consumed = selectedBilling ? window.AquentaMeter.usage(selectedBilling) : null;
 
     const userId = toNumber(pick(concessioner, ['userId', 'UserId', 'userID', 'UserID'], 0), 0);
     const user = userMap.get(userId) || null;
@@ -658,6 +649,8 @@ function buildInvoiceRows() {
       present: present === null ? '' : present,
       previous: previous === null ? '' : previous,
       consumed: consumed === null ? '' : consumed,
+      meterNote: window.AquentaMeter.note(selectedBilling),
+      meterNoteHtml: window.AquentaMeter.noteHtml(selectedBilling),
       amount,
       arrears,
       penalty,
@@ -702,7 +695,7 @@ function renderRows() {
       <td>${row.periodCover}</td>
       <td>${row.present === '' ? '--' : row.present}</td>
       <td>${row.previous === '' ? '--' : row.previous}</td>
-      <td>${row.consumed === '' ? '--' : row.consumed}</td>
+      <td>${row.consumed === '' ? '--' : row.consumed}${row.meterNoteHtml}</td>
       <td>${formatPeso(row.amount)}</td>
       <td>${formatPeso(row.arrears)}</td>
       <td>${formatPeso(row.penalty)}</td>

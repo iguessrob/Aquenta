@@ -23,7 +23,7 @@ namespace AquentaLibrary.Repositories
         {
             if (payment.DatePaid == default)
             {
-                payment.DatePaid = DateTime.Now;
+                payment.DatePaid = PhilippineTime.Now;
             }
             return Add(payment);
         }
@@ -99,7 +99,7 @@ namespace AquentaLibrary.Repositories
                 VALUES (@BillingId, @AmountPaid, @DatePaid)
                 RETURNING paymentid;";
 
-            var datePaid = payment.DatePaid == default ? DateTime.Now : payment.DatePaid;
+            var datePaid = payment.DatePaid == default ? PhilippineTime.Now : payment.DatePaid;
             using var conn = CreateConnection();
             return conn.QuerySingle<int>(sql, new
             {
@@ -223,7 +223,7 @@ namespace AquentaLibrary.Repositories
                     // NOW() is the same for the whole transaction: rows sharing it are one payment.
                     conn.Execute(
                         @"INSERT INTO tbl_payment (billingid, amountpaid, datepaid)
-                          VALUES (@BillingId, @AmountPaid, NOW());",
+                          VALUES (@BillingId, @AmountPaid, NOW() AT TIME ZONE 'Asia/Manila');",
                         new
                         {
                             row.BillingId,

@@ -7,8 +7,14 @@
   const disconnectionTableBody = document.getElementById('disconnectionTableBody');
   const recordCountText = document.querySelector('.table-footer p');
   const disconnectionMonthFilter = document.getElementById('disconnectionMonthFilter');
+  const disconnectionSearch = document.getElementById('disconnectionSearch');
+  const disconnectionDistrictFilter = document.getElementById('disconnectionDistrictFilter');
 
   const PAGE_SIZE = 25;
+  // Printing shows every matching customer, not only the page on screen
+  let isPrinting = false;
+  window.addEventListener('beforeprint', () => { isPrinting = true; renderDisconnectionList(filteredDisconnectionRows); });
+  window.addEventListener('afterprint', () => { isPrinting = false; renderDisconnectionList(filteredDisconnectionRows); });
   let currentPage = 1;
 
   let disconnectionRows = [];
@@ -75,13 +81,27 @@
     }
   }
 
+  function getDistrictName(row) {
+    return String(getValue(row, ['districtName', 'DistrictName'], '')).trim();
+  }
+
+  function populateDistrictFilter(rows) {
+    if (!disconnectionDistrictFilter) return;
+
+    const districts = [...new Set(rows.map(getDistrictName).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    disconnectionDistrictFilter.innerHTML = ['<option value="">District: All</option>']
+      .concat(districts.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`))
+      .join('');
+  }
+
   function renderDisconnectionList(rows) {
     const totalRecords = rows.length;
     const totalPages = Math.ceil(totalRecords / PAGE_SIZE) || 1;
     if (currentPage > totalPages) currentPage = totalPages;
 
-    const start = (currentPage - 1) * PAGE_SIZE;
-    const end = Math.min(start + PAGE_SIZE, totalRecords);
+    const start = isPrinting ? 0 : (currentPage - 1) * PAGE_SIZE;
+    const end = isPrinting ? totalRecords : Math.min(start + PAGE_SIZE, totalRecords);
     const visibleRows = rows.slice(start, end);
 
 
@@ -167,12 +187,18 @@
 
   function applyFilters() {
     const selectedMonth = Number(disconnectionMonthFilter?.value || 0);
+    const selectedDistrict = disconnectionDistrictFilter?.value || '';
+    const term = String(disconnectionSearch?.value || '').trim().toLowerCase();
 
     currentPage = 1;
     filteredDisconnectionRows = disconnectionRows.filter((row) => {
       const rowMonthCount = getMonthCount(row);
       const matchesMonth = !selectedMonth || rowMonthCount === selectedMonth;
-      return matchesMonth;
+      const matchesDistrict = !selectedDistrict || getDistrictName(row) === selectedDistrict;
+      const matchesSearch = !term
+        || String(getValue(row, ['fullName', 'FullName'], '')).toLowerCase().includes(term)
+        || String(getValue(row, ['accountNumber', 'AccountNumber'], '')).toLowerCase().includes(term);
+      return matchesMonth && matchesDistrict && matchesSearch;
     });
 
     renderDisconnectionList(filteredDisconnectionRows);
@@ -187,12 +213,13 @@
       const data = await api.get('/report/delinquent-customers');
       disconnectionRows = Array.isArray(data) ? data : [];
       populateMonthFilter(disconnectionRows);
+      populateDistrictFilter(disconnectionRows);
       applyFilters();
 
     } catch (error) {
       console.error('Failed to load disconnection list:', error);
       if (disconnectionTableBody) {
-        disconnectionTableBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:red;">Error loading data.</td></tr>';
+        disconnectionTableBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:red;">Error loading data.</td></tr>';
       }
     } finally {
       if (loadingOverlay) loadingOverlay.classList.remove('active');
@@ -203,29 +230,28 @@
     // Dynamically handled by renderPaginationUI
   }
 
+  // Same month as the other pages: the latest one with bills
+  async function showLatestMonthInTitle() {
+    const titleEl = document.querySelector('.disconnection-title');
+    try {
+      const latest = await getApi().get('/Report/latest-period-selector');
+      const start = new Date(getValue(latest, ['latestPeriodStart', 'LatestPeriodStart'], null) || NaN);
+      if (!titleEl || Number.isNaN(start.getTime())) return;
+      titleEl.textContent = `Disconnection List ${start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`;
+    } catch (error) {
+      console.error('Failed to load the latest month:', error);
+    }
+  }
+
   async function init() {
     bindSidebar();
     setupPaginationGuards();
     if (disconnectionMonthFilter) {
       disconnectionMonthFilter.addEventListener('change', applyFilters);
     }
-    // set disconnection title to previous month and year
-    try {
-      const titleEl = document.querySelector('.disconnection-title');
-      if (titleEl) {
-        const now = new Date();
-        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-        const months = [
-          'January','February','March','April','May','June','July','August','September','October','November','December'
-        ];
-        const monthName = months[prev.getMonth()].toUpperCase();
-        const year = prev.getFullYear();
-        titleEl.textContent = `DISCONNECTION LIST ${monthName} ${year}`;
-      }
-    } catch (e) {
-      // ignore title set errors
-    }
-    await loadDisconnectionList();
+    if (disconnectionSearch) disconnectionSearch.addEventListener('input', applyFilters);
+    if (disconnectionDistrictFilter) disconnectionDistrictFilter.addEventListener('change', applyFilters);
+    await Promise.all([showLatestMonthInTitle(), loadDisconnectionList()]);
   }
 
   init();

@@ -29,6 +29,7 @@ namespace AquentaLibrary.Repositories
                 throw new InvalidOperationException("This bill already has a payment. Undo the payment first.");
             }
 
+            UndoMeterNumber(conn, tx, id);
             conn.Execute("DELETE FROM tbl_payment WHERE billingid = @BillingId;", new { BillingId = id }, tx);
             int affected = conn.Execute("DELETE FROM tbl_billing WHERE billingid = @BillingId;", new { BillingId = id }, tx);
             tx.Commit();
@@ -62,10 +63,88 @@ namespace AquentaLibrary.Repositories
             {
                 throw new InvalidOperationException("Readings cannot be negative.");
             }
+            if (billing.OldMeterFinal.HasValue != billing.NewMeterStart.HasValue)
+            {
+                throw new InvalidOperationException("Enter both the old meter's final reading and the new meter's starting reading.");
+            }
+            if (billing.OldMeterFinal.HasValue)
+            {
+                if (billing.NewMeterStart < 0)
+                {
+                    throw new InvalidOperationException("Readings cannot be negative.");
+                }
+                if (billing.OldMeterFinal < billing.PrevReading)
+                {
+                    throw new InvalidOperationException("The old meter's final reading cannot be lower than the previous reading.");
+                }
+                if (billing.CurrentReading < billing.NewMeterStart)
+                {
+                    throw new InvalidOperationException("Present reading cannot be lower than the new meter's starting reading.");
+                }
+                if (billing.NewMeterNumber?.Trim().Length > 30)
+                {
+                    throw new InvalidOperationException("The new meter number is too long.");
+                }
+                return;
+            }
             if (billing.CurrentReading < billing.PrevReading)
             {
                 throw new InvalidOperationException("Present reading cannot be lower than the previous reading.");
             }
+        }
+
+        private sealed class MeterNumbers
+        {
+            public string? OldMeterNumber { get; set; }
+            public string? NewMeterNumber { get; set; }
+            public string? CurrentNumber { get; set; }
+        }
+
+        /// <summary>
+        /// Puts the old meter number back, unless the number was changed again after the replacement.
+        /// </summary>
+        private static void UndoMeterNumber(NpgsqlConnection conn, NpgsqlTransaction tx, int billingId)
+        {
+            conn.Execute(@"
+                UPDATE tbl_concessioner c
+                SET meternumber = b.oldmeternumber
+                FROM tbl_billing b
+                WHERE b.billingid = @BillingId
+                  AND c.concessionerid = b.concessionerid
+                  AND b.newmeternumber IS NOT NULL
+                  AND c.meternumber = b.newmeternumber;", new { BillingId = billingId }, tx);
+        }
+
+        /// <summary>
+        /// Keeps the old meter number on the bill and gives the customer the new one.
+        /// </summary>
+        private static void ApplyMeterNumber(NpgsqlConnection conn, NpgsqlTransaction tx, BillingModel billing)
+        {
+            var saved = conn.QuerySingle<MeterNumbers>(@"
+                SELECT b.oldmeternumber, b.newmeternumber, c.meternumber AS currentnumber
+                FROM tbl_concessioner c
+                LEFT JOIN tbl_billing b ON b.billingid = @BillingId AND b.concessionerid = c.concessionerid
+                WHERE c.concessionerid = @ConcessionerID;",
+                new { billing.BillingId, billing.ConcessionerID }, tx);
+
+            billing.NewMeterNumber = billing.OldMeterFinal.HasValue && !string.IsNullOrWhiteSpace(billing.NewMeterNumber)
+                ? billing.NewMeterNumber.Trim()
+                : null;
+
+            if (billing.NewMeterNumber != saved.NewMeterNumber)
+            {
+                // Only while the customer still has the number this bill knows about
+                bool isCurrent = saved.OldMeterNumber == null
+                    || saved.CurrentNumber == (saved.NewMeterNumber ?? saved.OldMeterNumber);
+                string? number = billing.NewMeterNumber ?? saved.OldMeterNumber;
+                if (isCurrent && number != null)
+                {
+                    conn.Execute("UPDATE tbl_concessioner SET meternumber = @Number WHERE concessionerid = @ConcessionerID;",
+                        new { Number = number, billing.ConcessionerID }, tx);
+                }
+            }
+
+            billing.OldMeterNumber = billing.OldMeterFinal.HasValue ? saved.OldMeterNumber ?? saved.CurrentNumber : null;
         }
 
         /// <summary>
@@ -98,7 +177,11 @@ namespace AquentaLibrary.Repositories
                     b.periodid,
                     b.prevreading,
                     b.currentreading,
-                    (b.currentreading - b.prevreading) AS consumption,
+                    (b.currentreading - b.prevreading + b.meterchange) AS consumption,
+                    b.oldmeterfinal,
+                    b.newmeterstart,
+                    b.oldmeternumber,
+                    b.newmeternumber,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
                     COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
@@ -124,7 +207,11 @@ namespace AquentaLibrary.Repositories
                     b.periodid,
                     b.prevreading,
                     b.currentreading,
-                    (b.currentreading - b.prevreading) AS consumption,
+                    (b.currentreading - b.prevreading + b.meterchange) AS consumption,
+                    b.oldmeterfinal,
+                    b.newmeterstart,
+                    b.oldmeternumber,
+                    b.newmeternumber,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
                     COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
@@ -150,7 +237,11 @@ namespace AquentaLibrary.Repositories
                     b.periodid,
                     b.prevreading,
                     b.currentreading,
-                    (b.currentreading - b.prevreading) AS consumption,
+                    (b.currentreading - b.prevreading + b.meterchange) AS consumption,
+                    b.oldmeterfinal,
+                    b.newmeterstart,
+                    b.oldmeternumber,
+                    b.newmeternumber,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
                     COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
@@ -177,7 +268,11 @@ namespace AquentaLibrary.Repositories
                     b.periodid,
                     b.prevreading,
                     b.currentreading,
-                    (b.currentreading - b.prevreading) AS consumption,
+                    (b.currentreading - b.prevreading + b.meterchange) AS consumption,
+                    b.oldmeterfinal,
+                    b.newmeterstart,
+                    b.oldmeternumber,
+                    b.newmeternumber,
                     b.billamount,
                     COALESCE(b.penalty, 0.00) AS penalty,
                     COALESCE((SELECT SUM(pm.amountpaid) FROM tbl_payment pm WHERE pm.billingid = b.billingid), 0.00) AS amountpaid,
@@ -199,11 +294,13 @@ namespace AquentaLibrary.Repositories
             const string sql = @"
                 INSERT INTO tbl_billing (
                     concessionerid, userid, periodid, prevreading, currentreading,
-                    billamount, penalty, billstatus, createdat
+                    billamount, penalty, billstatus, createdat,
+                    oldmeterfinal, newmeterstart, oldmeternumber, newmeternumber
                 )
                 VALUES (
                     @ConcessionerID, @UserId, @PeriodId, @PrevReading, @CurrentReading,
-                    @BillAmount, @Penalty, @BillStatus, @CreatedAt
+                    @BillAmount, @Penalty, @BillStatus, @CreatedAt,
+                    @OldMeterFinal, @NewMeterStart, @OldMeterNumber, @NewMeterNumber
                 )
                 RETURNING billingid;";
 
@@ -227,6 +324,7 @@ namespace AquentaLibrary.Repositories
             }
 
             ClearMotherMeterCharges(conn, tx, billing);
+            ApplyMeterNumber(conn, tx, billing);
             var penalty = billing.Penalty;
             if (penalty == 0 && billing.BillAmount > 0)
             {
@@ -244,7 +342,11 @@ namespace AquentaLibrary.Repositories
                 billing.BillAmount,
                 Penalty = penalty,
                 BillStatus = status,
-                CreatedAt = createdAt
+                CreatedAt = createdAt,
+                billing.OldMeterFinal,
+                billing.NewMeterStart,
+                billing.OldMeterNumber,
+                billing.NewMeterNumber
             }, tx);
             tx.Commit();
             return billingId;
@@ -259,6 +361,10 @@ namespace AquentaLibrary.Repositories
                     periodid = @PeriodId,
                     prevreading = @PrevReading,
                     currentreading = @CurrentReading,
+                    oldmeterfinal = @OldMeterFinal,
+                    newmeterstart = @NewMeterStart,
+                    oldmeternumber = @OldMeterNumber,
+                    newmeternumber = @NewMeterNumber,
                     billamount = @BillAmount,
                     penalty = @Penalty,
                     billstatus = CASE
@@ -285,8 +391,14 @@ namespace AquentaLibrary.Repositories
                     $"₱{current.Paid:N2} was already paid on this bill, so it cannot be lowered to ₱{newTotal:N2}. Undo the payment first.");
             }
 
+            ApplyMeterNumber(conn, tx, billing);
+
             int affected = conn.Execute(sql, new
             {
+                billing.OldMeterFinal,
+                billing.NewMeterStart,
+                billing.OldMeterNumber,
+                billing.NewMeterNumber,
                 billing.BillingId,
                 billing.ConcessionerID,
                 billing.UserId,
@@ -363,7 +475,7 @@ namespace AquentaLibrary.Repositories
         public int GetLatestMonthWaterConsumption()
         {
             const string latestPeriodSql = @"
-                SELECT COALESCE(SUM(b.currentreading - b.prevreading), 0)::int
+                SELECT COALESCE(SUM(b.currentreading - b.prevreading + b.meterchange), 0)::int
                 FROM tbl_billing b
                 INNER JOIN tbl_concessioner c ON c.concessionerid = b.concessionerid
                 INNER JOIN tbl_user u ON u.userid = c.userid

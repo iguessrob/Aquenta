@@ -1,0 +1,93 @@
+/* Text size slider on the Settings pages */
+.text-size-control {
+  max-width: 640px;
+}
+
+.text-size-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* The two letters show what each end means, so they never change size */
+.text-size-letter {
+  flex: none;
+  color: #334155;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.text-size-letter.small { font-size: 12pt; }
+.text-size-letter.big { font-size: 22pt; }
+
+.text-size-slider {
+  --filled: 0%;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.text-size-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #0052a3 var(--filled), #cbd5e1 var(--filled));
+}
+
+.text-size-slider::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #0052a3 var(--filled), #cbd5e1 var(--filled));
+}
+
+.text-size-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -10px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #0052a3;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.4);
+}
+
+.text-size-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #0052a3;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.4);
+}
+
+.text-size-slider:focus-visible {
+  outline: none;
+}
+
+.text-size-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px #7fb0e6;
+}
+
+.text-size-slider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px #7fb0e6;
+}
+
+.text-size-value {
+  display: block;
+  margin-top: 4px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.text-size-note {
+  margin: 16px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #64748b;
+}
